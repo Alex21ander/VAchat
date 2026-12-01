@@ -30,9 +30,12 @@ let presenceRefreshTimer = null;
 
 const loadedChats = new Set();
 const chatRenderState = new Map();
+const chatRenderChains = new Map();
+const chatLoadState = new Map();
+let currentRenderedKey = null;
 
 // ======================================
-// ОПРЕДЕЛЕНИЕ УСТРОЙСТВА И ОРИЕНТАЦИИ
+// ОПРЕДЕЛЕНИЕ УСТРОЙСТВА
 // ======================================
 
 function isPhoneDevice() {
@@ -42,13 +45,6 @@ function isPhoneDevice() {
   const isMobileUA = /Android.*Mobile|iPhone|iPod|Windows Phone|webOS|BlackBerry|Opera Mini/i.test(ua);
   const minScreen = Math.min(window.screen?.width || 9999, window.screen?.height || 9999);
   return isMobileUA && minScreen <= 600;
-}
-
-function isPortraitScreen() {
-  if (window.screen?.orientation?.type) {
-    return window.screen.orientation.type.startsWith("portrait");
-  }
-  return window.innerHeight > window.innerWidth;
 }
 
 // ======================================
@@ -68,6 +64,56 @@ function hideSplash() {
 function finishSplash() {
   const elapsed = performance.now() - splashStart;
   setTimeout(hideSplash, Math.max(0, SPLASH_MIN_TIME - elapsed));
+}
+
+// ======================================
+// УВЕДОМЛЕНИЯ
+// ======================================
+
+let notificationsGranted = false;
+
+function getNotificationsEnabled() {
+  return localStorage.getItem("vachat_notifications") !== "off";
+}
+
+function setNotificationsEnabled(v) {
+  localStorage.setItem("vachat_notifications", v ? "on" : "off");
+}
+
+async function requestNotificationPermission() {
+  if (!("Notification" in window)) return false;
+  if (Notification.permission === "granted") {
+    notificationsGranted = true;
+    return true;
+  }
+  if (Notification.permission === "denied") return false;
+  try {
+    const result = await Notification.requestPermission();
+    notificationsGranted = result === "granted";
+    return notificationsGranted;
+  } catch (_) { return false; }
+}
+
+const NOTIFICATION_ICON = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#10b981"/><path d="M9 8h14a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-8l-5 4v-4a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z" fill="#fff"/></svg>'
+);
+
+function notify(title, body, tag) {
+  if (!getNotificationsEnabled()) return;
+  if (!notificationsGranted) return;
+  if (document.visibilityState === "visible" && document.hasFocus()) return;
+  try {
+    const n = new Notification(title, {
+      body,
+      icon: NOTIFICATION_ICON,
+      tag: tag || "va-chat",
+      silent: false
+    });
+    n.onclick = () => { window.focus(); n.close(); };
+    setTimeout(() => n.close(), 8000);
+  } catch (err) {
+    console.warn("Notification error:", err);
+  }
 }
 
 // ======================================
@@ -99,6 +145,21 @@ const ICONS = {
   pip: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>'
 };
 
+const LOGO_OPTIONS = {
+  "default": ICONS.logo,
+  "star": '<svg viewBox="0 0 32 32" width="24" height="24" fill="none"><path d="M16 3l4.5 9.5L31 13l-7.5 7 2 10.5-9.5-5-9.5 5 2-10.5-7.5-7 10.5-.5L16 3z" fill="#fff"/></svg>',
+  "cap": '<svg viewBox="0 0 32 32" width="24" height="24" fill="none"><path d="M16 3L2 10l14 7 14-7-14-7zM6 14v7c0 2 4 4 10 4s10-2 10-4v-7l-10 5-10-5z" fill="#fff"/></svg>',
+  "bolt": '<svg viewBox="0 0 32 32" width="24" height="24" fill="none"><path d="M18 2L4 18h10l-2 12 14-16H16l2-12z" fill="#fff"/></svg>'
+};
+
+window.currentBrandIconElement = null;
+
+function renderBrandLogo(container) {
+  if (!container) return;
+  const logoKey = localStorage.getItem("vachat_logo_key") || "default";
+  container.innerHTML = LOGO_OPTIONS[logoKey] || LOGO_OPTIONS.default;
+}
+
 function icon(name, className = "") {
   const span = document.createElement("span");
   span.className = "icon" + (className ? " " + className : "");
@@ -122,6 +183,72 @@ function makeButton(text, className, callback) {
   button.type = "button";
   button.addEventListener("click", callback);
   return button;
+}
+
+// Функция для зажатия кнопки с зарядкой
+function makeButtonCharging(btn, onComplete, durationMs = 1000) {
+  let animId = null;
+  let startTime = 0;
+  let isCharging = false;
+
+  const updateProgress = (time) => {
+    if (!startTime) startTime = time;
+    const elapsed = time - startTime;
+    const progress = Math.min((elapsed / durationMs) * 100, 100);
+    
+    btn.style.setProperty("--progress", progress);
+
+    if (progress >= 100) {
+      btn.classList.remove("is-charging");
+      btn.classList.add("is-charged");
+      if (navigator.vibrate) navigator.vibrate(50);
+      onComplete();
+      
+      setTimeout(() => {
+        btn.classList.remove("is-charged");
+        btn.style.setProperty("--progress", 0);
+      }, 300);
+    } else {
+      animId = requestAnimationFrame(updateProgress);
+    }
+  };
+
+  const start = (e) => {
+    if (e.type === "touchstart" && e.cancelable) e.preventDefault();
+    if (isCharging) return;
+    isCharging = true;
+    btn.classList.add("is-charging", "charging-btn");
+    btn.style.setProperty("--progress", 0);
+    startTime = 0;
+    animId = requestAnimationFrame(updateProgress);
+  };
+
+  const cancel = () => {
+    if (!isCharging) return;
+    isCharging = false;
+    if (animId) cancelAnimationFrame(animId);
+    
+    if (!btn.classList.contains("is-charged")) {
+      btn.classList.remove("is-charging");
+      let currentProgress = parseFloat(btn.style.getPropertyValue("--progress")) || 0;
+      const resetInterval = setInterval(() => {
+        currentProgress -= 15;
+        if (currentProgress <= 0) {
+          currentProgress = 0;
+          clearInterval(resetInterval);
+          btn.classList.remove("charging-btn");
+        }
+        btn.style.setProperty("--progress", currentProgress);
+      }, 16);
+    }
+  };
+
+  btn.addEventListener("mousedown", start);
+  btn.addEventListener("touchstart", start, { passive: false });
+  btn.addEventListener("mouseup", cancel);
+  btn.addEventListener("mouseleave", cancel);
+  btn.addEventListener("touchend", cancel);
+  btn.addEventListener("touchcancel", cancel);
 }
 
 function showMessage(text, type = "") {
@@ -380,7 +507,7 @@ async function changeAvatar() {
 }
 
 // ======================================
-// КАСТОМНЫЙ ПЛЕЕР С ПРЕДУПРЕЖДЕНИЕМ ПРИ ПЕРЕВОРОТЕ
+// КАСТОМНЫЙ ПЛЕЕР
 // ======================================
 
 const VIDEO_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -411,20 +538,6 @@ function createVideoPlayer(url, label = "Видео") {
   bigPlay.innerHTML = ICONS.playBig;
   bigPlay.setAttribute("aria-label", "Воспроизвести");
   wrapper.append(bigPlay);
-
-  const warnOverlay = makeElement("div", "vplayer-warn hidden");
-  warnOverlay.innerHTML = `
-    <div class="vplayer-warn-card">
-      <div class="vplayer-warn-icon">📱</div>
-      <h4>Неудобная ориентация</h4>
-      <p>Видео не совпадает с ориентацией экрана — смотреть может быть неудобно. Продолжить?</p>
-      <div class="vplayer-warn-actions">
-        <button type="button" class="vplayer-warn-cancel">Отмена</button>
-        <button type="button" class="vplayer-warn-ok">Всё равно смотреть</button>
-      </div>
-    </div>
-  `;
-  wrapper.append(warnOverlay);
 
   const controls = makeElement("div", "vplayer-controls");
   const progress = makeElement("div", "vplayer-progress");
@@ -533,43 +646,7 @@ function createVideoPlayer(url, label = "Видео") {
   controls.append(bottom);
   wrapper.append(controls);
 
-  let isVertical = false;
-  let warnDismissedFor = null; // "portrait" | "landscape" | null
   let hideTimer = null;
-
-  function orientationKey() { return isPortraitScreen() ? "portrait" : "landscape"; }
-
-  // Предупреждение когда видео не совпадает с ориентацией экрана на телефоне
-  function hasOrientationMismatch() {
-    if (!isPhoneDevice()) return false;
-    if (!video.videoWidth || !video.videoHeight) return false; // нет данных
-    const screenPortrait = isPortraitScreen();
-    return screenPortrait !== isVertical;
-  }
-
-  function showWarnIfNeeded() {
-    if (!hasOrientationMismatch()) return false;
-    if (warnDismissedFor === orientationKey()) return false;
-    if (!video.paused) video.pause();
-    warnOverlay.classList.remove("hidden");
-    return true;
-  }
-
-  // Слушаем переворот устройства — если пользователь смотрит и ориентации не совпадают,
-  // предупреждение всплывёт снова (если для новой ориентации ещё не соглашался).
-  let orientTimer = null;
-  function onOrientationChange() {
-    if (orientTimer) clearTimeout(orientTimer);
-    orientTimer = setTimeout(() => {
-      orientTimer = null;
-      // Показываем при перевороте только если видео ещё активно смотрят/пытаются смотреть
-      const isWatching = !video.paused || !warnOverlay.classList.contains("hidden");
-      if (!isWatching) return;
-      showWarnIfNeeded();
-    }, 250);
-  }
-  window.addEventListener("orientationchange", onOrientationChange);
-  window.addEventListener("resize", onOrientationChange);
 
   function showControls() {
     wrapper.classList.add("controls-visible");
@@ -589,10 +666,7 @@ function createVideoPlayer(url, label = "Видео") {
     }
   }
 
-  video.addEventListener("loadedmetadata", () => {
-    isVertical = video.videoHeight > video.videoWidth * 1.15;
-    updateTime();
-  });
+  video.addEventListener("loadedmetadata", updateTime);
   video.addEventListener("timeupdate", updateTime);
   video.addEventListener("progress", updateTime);
   video.addEventListener("play", () => {
@@ -617,15 +691,10 @@ function createVideoPlayer(url, label = "Видео") {
   video.addEventListener("canplay", () => loading.classList.add("hidden"));
   video.addEventListener("playing", () => loading.classList.add("hidden"));
 
-  function tryPlay() {
-    if (hasOrientationMismatch() && warnDismissedFor !== orientationKey()) {
-      warnOverlay.classList.remove("hidden");
-      return;
-    }
-    video.play().catch(err => console.warn("play error", err));
+  function togglePlay() {
+    if (video.paused) video.play().catch(err => console.warn("play error", err));
+    else video.pause();
   }
-
-  function togglePlay() { if (video.paused) tryPlay(); else video.pause(); }
 
   function flashSeek(direction) {
     const el = direction === "left" ? seekLeft : seekRight;
@@ -654,19 +723,8 @@ function createVideoPlayer(url, label = "Видео") {
   });
 
   playBtn.addEventListener("click", e => { e.stopPropagation(); togglePlay(); });
-  bigPlay.addEventListener("click", e => { e.stopPropagation(); tryPlay(); });
+  bigPlay.addEventListener("click", e => { e.stopPropagation(); togglePlay(); });
   controls.addEventListener("click", e => e.stopPropagation());
-
-  warnOverlay.querySelector(".vplayer-warn-cancel").addEventListener("click", e => {
-    e.stopPropagation();
-    warnOverlay.classList.add("hidden");
-  });
-  warnOverlay.querySelector(".vplayer-warn-ok").addEventListener("click", e => {
-    e.stopPropagation();
-    warnDismissedFor = orientationKey();
-    warnOverlay.classList.add("hidden");
-    video.play().catch(() => {});
-  });
 
   let isDragging = false;
   function seekTo(clientX) {
@@ -825,13 +883,19 @@ async function showMessenger() {
   if (presenceRefreshTimer) { clearInterval(presenceRefreshTimer); presenceRefreshTimer = null; }
   if (realtimeChannel) { await db.removeChannel(realtimeChannel); realtimeChannel = null; }
 
+  chatRenderState.clear();
+  currentRenderedKey = null;
+
   app.replaceChildren();
 
   const shell = makeElement("section", "messenger");
   const topbar = makeElement("header", "topbar");
   const brand = makeElement("div", "brand");
   const brandIcon = makeElement("div", "brand-icon");
-  brandIcon.innerHTML = ICONS.logo;
+  
+  window.currentBrandIconElement = brandIcon;
+  renderBrandLogo(brandIcon);
+  
   brandIcon.style.cursor = "pointer";
   brandIcon.setAttribute("title", "VA Chat");
 
@@ -858,6 +922,55 @@ async function showMessenger() {
 
   const identity = makeElement("div", "user-identity",
     currentProfile.username + " · " + (currentProfile.role === "teacher" ? "Учитель" : "Ученик"));
+
+  // --- Эффект волн при зажатии на 5 секунд ---
+  let holdTimer = null;
+  
+  const triggerWaves = () => {
+    const rect = identity.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    
+    let count = 0;
+    const waveInterval = setInterval(() => {
+      const wave = makeElement("div", "va-wave");
+      wave.style.left = centerX + "px";
+      wave.style.top = centerY + "px";
+      wave.style.width = "100px";
+      wave.style.height = "100px";
+      document.body.append(wave);
+      setTimeout(() => wave.remove(), 2000);
+      
+      count++;
+      if (count > 8) clearInterval(waveInterval);
+    }, 150);
+
+    if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+  };
+
+  const startHold = (e) => {
+    if (e.type === "touchstart" && e.cancelable) {
+      e.preventDefault();
+    }
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      triggerWaves();
+      holdTimer = null;
+    }, 5000);
+  };
+
+  const cancelHold = () => {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  };
+
+  identity.addEventListener("mousedown", startHold);
+  identity.addEventListener("touchstart", startHold, { passive: false });
+  identity.addEventListener("mouseup", cancelHold);
+  identity.addEventListener("mouseleave", cancelHold);
+  identity.addEventListener("touchend", cancelHold);
+  identity.addEventListener("touchcancel", cancelHold);
+  identity.addEventListener("contextmenu", (e) => e.preventDefault());
+  // ---------------------------------------------
 
   const callsButton = makeButton("", "secondary-btn calls-open-btn", () => openCallsModal());
   callsButton.append(icon("bell"), document.createTextNode(currentProfile.role === "teacher" ? " Мои вызовы" : " Вызовы"));
@@ -903,9 +1016,14 @@ async function showMessenger() {
   attachBtn.setAttribute("title", "Прикрепить файл");
 
   const sendBtn = makeElement("button", "send-btn");
-  sendBtn.type = "submit";
+  sendBtn.type = "button"; // Заменили submit на button
   sendBtn.append(icon("send"), makeElement("span", "send-text", "Отправить"));
   sendBtn.setAttribute("aria-label", "Отправить сообщение");
+
+  makeButtonCharging(sendBtn, () => {
+    if (composer.requestSubmit) composer.requestSubmit();
+    else composer.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  }, 800); // 800 мс = 0.8 секунды для зарядки
 
   composer.append(textarea, attachBtn, sendBtn);
   panel.append(heading, messages, attachmentPreview, composer, status);
@@ -922,6 +1040,10 @@ async function showMessenger() {
   let customChats = [];
   let presenceRows = [];
   let presencePanel = null;
+
+  // --------------------------------------
+  // ПРЕВЬЮ ВЛОЖЕНИЯ
+  // --------------------------------------
 
   function showAttachmentPreview(file) {
     if (selectedFileUrl) URL.revokeObjectURL(selectedFileUrl);
@@ -972,8 +1094,14 @@ async function showMessenger() {
     if (selectedFileUrl) { URL.revokeObjectURL(selectedFileUrl); selectedFileUrl = null; }
   }
 
+  // --------------------------------------
+  // НАСТРОЙКИ
+  // --------------------------------------
+
   async function openSettingsModal() {
     const content = makeElement("div", "settings-content");
+
+    // --- Профиль ---
     const profileSection = makeElement("section", "settings-section");
     profileSection.append(makeElement("h3", "settings-section-title", "Профиль"));
     const profileCard = makeElement("div", "settings-profile");
@@ -995,6 +1123,7 @@ async function showMessenger() {
     profileCard.append(avatarWrap, profileInfo);
     profileSection.append(profileCard);
 
+    // --- Внешний вид ---
     const appearanceSection = makeElement("section", "settings-section");
     appearanceSection.append(makeElement("h3", "settings-section-title", "Внешний вид"));
     const themeRow = makeElement("div", "settings-row");
@@ -1020,6 +1149,66 @@ async function showMessenger() {
     themeRow.append(themeLeft, themeToggle);
     appearanceSection.append(themeRow);
 
+    // --- Логотип ---
+    const logoSection = makeElement("section", "settings-section");
+    logoSection.append(makeElement("h3", "settings-section-title", "Иконка приложения"));
+    const logoGrid = makeElement("div", "settings-logo-grid");
+    Object.keys(LOGO_OPTIONS).forEach(key => {
+      const currentKey = localStorage.getItem("vachat_logo_key") || "default";
+      const btn = makeElement("button", "settings-logo-option" + (currentKey === key ? " active" : ""));
+      btn.type = "button";
+      btn.innerHTML = LOGO_OPTIONS[key];
+      btn.setAttribute("aria-label", "Логотип " + key);
+      btn.addEventListener("click", () => {
+        localStorage.setItem("vachat_logo_key", key);
+        logoGrid.querySelectorAll(".settings-logo-option").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderBrandLogo(window.currentBrandIconElement);
+        status.textContent = "Иконка изменена";
+      });
+      logoGrid.append(btn);
+    });
+    logoSection.append(logoGrid);
+
+    // --- Уведомления ---
+    const notifSection = makeElement("section", "settings-section");
+    notifSection.append(makeElement("h3", "settings-section-title", "Уведомления"));
+    const notifRow = makeElement("div", "settings-row");
+    const notifLeft = makeElement("div", "settings-row-left");
+    const notifIconWrap = makeElement("div", "settings-row-icon");
+    notifIconWrap.innerHTML = ICONS.bell;
+    notifLeft.append(notifIconWrap, makeElement("div", "settings-row-text", "Push-уведомления"));
+    let notifEnabled = getNotificationsEnabled();
+    const notifToggle = makeElement("button", "settings-toggle");
+    notifToggle.type = "button";
+    notifToggle.setAttribute("role", "switch");
+    notifToggle.innerHTML = '<span class="settings-toggle-knob"></span>';
+    function renderNotifToggle() {
+      notifToggle.classList.toggle("is-on", notifEnabled);
+      notifToggle.setAttribute("aria-checked", String(notifEnabled));
+    }
+    renderNotifToggle();
+    notifToggle.addEventListener("click", async () => {
+      if (!notifEnabled) {
+        const granted = await requestNotificationPermission();
+        if (!granted) {
+          alert("Не удалось получить разрешение. Проверь настройки браузера.");
+          return;
+        }
+        notifEnabled = true;
+        setNotificationsEnabled(true);
+        renderNotifToggle();
+        notify("VA Chat", "Уведомления включены", "welcome");
+      } else {
+        notifEnabled = false;
+        setNotificationsEnabled(false);
+        renderNotifToggle();
+      }
+    });
+    notifRow.append(notifLeft, notifToggle);
+    notifSection.append(notifRow);
+
+    // --- О приложении ---
     const aboutSection = makeElement("section", "settings-section");
     aboutSection.append(makeElement("h3", "settings-section-title", "О приложении"));
     const aboutCard = makeElement("div", "settings-about");
@@ -1029,15 +1218,20 @@ async function showMessenger() {
     );
     aboutSection.append(aboutCard);
 
+    // --- Выход ---
     const logoutWrap = makeElement("section", "settings-section");
     const logoutBtn = makeButton("", "settings-logout-btn", async () => { closeSettings(); await logout(); });
     logoutBtn.append(icon("logout"), document.createTextNode(" Выйти из аккаунта"));
     logoutWrap.append(logoutBtn);
 
-    content.append(profileSection, appearanceSection, aboutSection, logoutWrap);
+    content.append(profileSection, appearanceSection, logoSection, notifSection, aboutSection, logoutWrap);
     const settingsModal = openModal("Настройки", content);
     function closeSettings() { settingsModal.close(); }
   }
+
+  // --------------------------------------
+  // UI ХЕЛПЕРЫ
+  // --------------------------------------
 
   function setActiveTab(which) {
     classTab.classList.toggle("active", which === "class");
@@ -1068,6 +1262,7 @@ async function showMessenger() {
   }
 
   function showEmpty(text) {
+    currentRenderedKey = null;
     const wrap = makeElement("div", "empty-block");
     const illustration = makeElement("div", "empty-illustration");
     illustration.innerHTML = ICONS.emptyChat;
@@ -1222,7 +1417,7 @@ async function showMessenger() {
           makeElement("time", "message-time", formatTime(call.created_at))
         );
         if (currentProfile.role === "student") {
-          card.append(makeElement("span", call.acknowledged_at ? "call-acknowledged" : "call-pending", call.acknowledged_at ? "Отмечено как прочитанное" : "Ожидает подтверждения"));
+          card.append(makeElement("span", call.acknowledged_at ? "call-acknowledged" : "call-pending", call.acknowledged_at ? "✓ Отмечено как прочитанное" : "Ожидает подтверждения"));
           if (!call.acknowledged_at) {
             card.append(makeButton("Понятно", "va-primary-btn", async event => {
               const button = event?.currentTarget || null;
@@ -1240,6 +1435,8 @@ async function showMessenger() {
               }
             }));
           }
+        } else {
+          card.append(makeElement("span", call.acknowledged_at ? "call-acknowledged" : "call-pending", call.acknowledged_at ? "✓ Ученик прочитал" : "Ожидает прочтения"));
         }
         content.append(card);
       }
@@ -1249,8 +1446,9 @@ async function showMessenger() {
   }
 
   async function renderSidebarNow() {
-    const sidebarContent = document.createDocumentFragment();
-    sidebarContent.append(makeElement("h2", "", activeMode === "personal" ? "Одноклассники" : "Мои чаты"));
+    const chatsWrapper = makeElement("div", "sidebar-chats");
+    chatsWrapper.append(makeElement("h2", "", activeMode === "personal" ? "Одноклассники" : "Мои чаты"));
+
     const unreadKeys = activeMode === "personal"
       ? classmates.map(p => ["private", currentClass.id, p.id, `private:${p.id}`])
       : [["class", currentClass.id, null, `class:${currentClass.id}`],
@@ -1263,16 +1461,16 @@ async function showMessenger() {
     if (activeMode !== "personal") {
       const classButton = sidebarButton("Классный чат", "К", () => openClassChat(), activeMode === "class");
       addUnreadBadge(classButton, unreadCounts.get(`class:${currentClass.id}`) || 0);
-      sidebarContent.append(classButton);
-      sidebarContent.append(makeButton("+ Создать групповой чат", "create-chat-btn", createCustomChat));
-      sidebarContent.append(makeElement("p", "sidebar-caption", "Групповые чаты"));
+      chatsWrapper.append(classButton);
+      chatsWrapper.append(makeButton("+ Создать групповой чат", "create-chat-btn", createCustomChat));
+      chatsWrapper.append(makeElement("p", "sidebar-caption", "Групповые чаты"));
       const chatButtons = await Promise.all(customChats.map(async chat => {
         const button = makeButton("", "person-item" + (selectedGroup?.id === chat.id ? " active" : ""), () => openCustomChat(chat));
         button.append(await makeAvatar({ username: chat.name, avatar_path: chat.image_path }), makeElement("span", "person-name", chat.name));
         addUnreadBadge(button, unreadCounts.get(`group:${chat.id}`) || 0);
         return button;
       }));
-      sidebarContent.append(...chatButtons);
+      chatsWrapper.append(...chatButtons);
     } else {
       const personRows = await Promise.all(classmates.map(async person => {
         const personRow = makeElement("div", "person-row-with-action");
@@ -1285,13 +1483,13 @@ async function showMessenger() {
         }
         return personRow;
       }));
-      sidebarContent.append(...personRows);
-      if (!classmates.length) sidebarContent.append(makeElement("p", "empty-state", "В классе пока нет других участников."));
+      chatsWrapper.append(...personRows);
+      if (!classmates.length) chatsWrapper.append(makeElement("p", "empty-state", "В классе пока нет других участников."));
     }
+
     if (!presencePanel) presencePanel = makeElement("section", "presence-panel");
-    sidebarContent.append(presencePanel);
     renderPresencePanel();
-    sidebar.replaceChildren(sidebarContent);
+    sidebar.replaceChildren(chatsWrapper, presencePanel);
   }
 
   let sidebarRefreshPromise = null;
@@ -1422,37 +1620,70 @@ async function showMessenger() {
     return bubble;
   }
 
+  function withRenderLock(renderKey, fn) {
+    const chain = chatRenderChains.get(renderKey) || Promise.resolve();
+    const next = chain.then(fn).catch(err => {
+      console.error("Render error:", err);
+    });
+    chatRenderChains.set(renderKey, next);
+    return next;
+  }
+
   async function renderMessages(rows, kind) {
     const renderKey = getChatRenderKey(kind);
-    const signature = computeMessagesSignature(rows);
-    const prev = chatRenderState.get(renderKey);
-    if (prev && prev.signature === signature) return;
-    let otherReadAt = null;
-    if (kind === "class") otherReadAt = await getChatReadAt("class", currentClass.id);
-    else if (kind === "group" && selectedGroup) otherReadAt = await getChatReadAt("group", selectedGroup.id);
-    else if (kind === "personal" && selectedPerson) otherReadAt = await getChatReadAt("private", currentClass.id, selectedPerson.id);
+    return withRenderLock(renderKey, async () => {
+      const signature = computeMessagesSignature(rows);
+      const prev = chatRenderState.get(renderKey);
+      const keyChanged = currentRenderedKey !== renderKey;
+      if (!keyChanged && prev && prev.signature === signature) return;
 
-    if (!rows?.length) {
-      const wrap = makeElement("div", "empty-block");
-      const illustration = makeElement("div", "empty-illustration");
-      illustration.innerHTML = ICONS.emptyChat;
-      wrap.append(illustration, makeElement("p", "empty-state", "Пока сообщений нет. Напиши первое!"));
-      messages.replaceChildren(wrap);
-      chatRenderState.set(renderKey, { signature, count: 0, ids: "", lastDay: null, data: rows });
-      return;
-    }
+      let otherReadAt = null;
+      if (kind === "class") otherReadAt = await getChatReadAt("class", currentClass.id);
+      else if (kind === "group" && selectedGroup) otherReadAt = await getChatReadAt("group", selectedGroup.id);
+      else if (kind === "personal" && selectedPerson) otherReadAt = await getChatReadAt("private", currentClass.id, selectedPerson.id);
 
-    const prevIds = prev?.ids || "";
-    const idsConcat = rows.map(m => String(m.id)).join(",");
-    const canAppend = prev && prev.count > 0 && rows.length > prev.count
-      && rows.slice(0, prev.count).map(m => String(m.id)).join(",") === prevIds;
-    const wasAtBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
+      if (!rows?.length) {
+        const wrap = makeElement("div", "empty-block");
+        const illustration = makeElement("div", "empty-illustration");
+        illustration.innerHTML = ICONS.emptyChat;
+        wrap.append(illustration, makeElement("p", "empty-state", "Пока сообщений нет. Напиши первое!"));
+        messages.replaceChildren(wrap);
+        chatRenderState.set(renderKey, { signature, count: 0, ids: "", lastDay: null, data: rows });
+        currentRenderedKey = renderKey;
+        return;
+      }
 
-    if (canAppend) {
-      const newRows = rows.slice(prev.count);
+      const prevIds = prev?.ids || "";
+      const idsConcat = rows.map(m => String(m.id)).join(",");
+
+      const canAppend = !keyChanged && prev && prev.count > 0 && rows.length > prev.count
+        && rows.slice(0, prev.count).map(m => String(m.id)).join(",") === prevIds;
+
+      const wasAtBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
+
+      if (canAppend) {
+        const newRows = rows.slice(prev.count);
+        const fragment = document.createDocumentFragment();
+        let lastDay = prev.lastDay ? new Date(prev.lastDay) : null;
+        for (const item of newRows) {
+          const itemDate = new Date(item.created_at);
+          if (!lastDay || !sameDay(lastDay, itemDate)) {
+            fragment.append(makeElement("div", "date-divider", dayLabel(item.created_at)));
+          }
+          lastDay = itemDate;
+          fragment.append(await buildMessageBubble(item, kind, otherReadAt));
+        }
+        messages.append(fragment);
+        if (wasAtBottom) messages.scrollTop = messages.scrollHeight;
+        chatRenderState.set(renderKey, { signature, count: rows.length, ids: idsConcat, lastDay: rows[rows.length - 1].created_at, data: rows });
+        currentRenderedKey = renderKey;
+        return;
+      }
+
+      messages.classList.add("no-anim");
       const fragment = document.createDocumentFragment();
-      let lastDay = prev.lastDay ? new Date(prev.lastDay) : null;
-      for (const item of newRows) {
+      let lastDay = null;
+      for (const item of rows) {
         const itemDate = new Date(item.created_at);
         if (!lastDay || !sameDay(lastDay, itemDate)) {
           fragment.append(makeElement("div", "date-divider", dayLabel(item.created_at)));
@@ -1460,27 +1691,12 @@ async function showMessenger() {
         lastDay = itemDate;
         fragment.append(await buildMessageBubble(item, kind, otherReadAt));
       }
-      messages.append(fragment);
-      if (wasAtBottom) messages.scrollTop = messages.scrollHeight;
+      messages.replaceChildren(fragment);
+      messages.scrollTop = messages.scrollHeight;
+      requestAnimationFrame(() => messages.classList.remove("no-anim"));
       chatRenderState.set(renderKey, { signature, count: rows.length, ids: idsConcat, lastDay: rows[rows.length - 1].created_at, data: rows });
-      return;
-    }
-
-    messages.classList.add("no-anim");
-    const fragment = document.createDocumentFragment();
-    let lastDay = null;
-    for (const item of rows) {
-      const itemDate = new Date(item.created_at);
-      if (!lastDay || !sameDay(lastDay, itemDate)) {
-        fragment.append(makeElement("div", "date-divider", dayLabel(item.created_at)));
-      }
-      lastDay = itemDate;
-      fragment.append(await buildMessageBubble(item, kind, otherReadAt));
-    }
-    messages.replaceChildren(fragment);
-    messages.scrollTop = messages.scrollHeight;
-    requestAnimationFrame(() => messages.classList.remove("no-anim"));
-    chatRenderState.set(renderKey, { signature, count: rows.length, ids: idsConcat, lastDay: rows[rows.length - 1].created_at, data: rows });
+      currentRenderedKey = renderKey;
+    });
   }
 
   async function updateReadReceipts(kind) {
@@ -1511,52 +1727,89 @@ async function showMessenger() {
     });
   }
 
+  async function serializedLoad(key, loader) {
+    let state = chatLoadState.get(key);
+    if (state && state.promise) {
+      state.pending = true;
+      return state.promise;
+    }
+    if (!state) {
+      state = { promise: null, pending: false };
+      chatLoadState.set(key, state);
+    }
+    state.promise = (async () => {
+      try {
+        do {
+          state.pending = false;
+          await loader();
+        } while (state.pending);
+      } finally {
+        state.promise = null;
+      }
+    })();
+    return state.promise;
+  }
+
   async function loadClassMessages() {
-    const key = "class:" + currentClass.id;
-    if (!loadedChats.has(key)) showMessageSkeleton();
-    const { data, error } = await db.from("messages")
-      .select("id, user_id, body, image_path, created_at, profiles(username, avatar_path)")
-      .eq("class_id", currentClass.id)
-      .order("created_at", { ascending: true }).limit(150);
-    if (error) throw error;
-    loadedChats.add(key);
-    await renderMessages(data, "class");
-    await markChatRead("class", currentClass.id);
-    status.textContent = "Общий чат класса";
-    await refreshUnreadBadges();
+    return serializedLoad("load:class:" + currentClass.id, async () => {
+      if (activeMode !== "class") return;
+      const key = "class:" + currentClass.id;
+      if (!loadedChats.has(key)) showMessageSkeleton();
+      const { data, error } = await db.from("messages")
+        .select("id, user_id, body, image_path, created_at, profiles(username, avatar_path)")
+        .eq("class_id", currentClass.id)
+        .order("created_at", { ascending: true }).limit(150);
+      if (error) throw error;
+      if (activeMode !== "class") return;
+      loadedChats.add(key);
+      await renderMessages(data, "class");
+      await markChatRead("class", currentClass.id);
+      status.textContent = "Общий чат класса";
+      await refreshUnreadBadges();
+    });
   }
 
   async function loadPersonalMessages() {
     if (!selectedPerson) { showEmpty("Выбери одноклассника слева."); return; }
-    const key = "private:" + selectedPerson.id;
-    if (!loadedChats.has(key)) showMessageSkeleton();
-    const { data, error } = await db.from("private_messages")
-      .select("id, sender_id, recipient_id, body, image_path, created_at")
-      .eq("class_id", currentClass.id)
-      .or(`and(sender_id.eq.${currentUser.id},recipient_id.eq.${selectedPerson.id}),and(sender_id.eq.${selectedPerson.id},recipient_id.eq.${currentUser.id})`)
-      .order("created_at", { ascending: true }).limit(200);
-    if (error) throw error;
-    loadedChats.add(key);
-    await renderMessages(data, "personal");
-    await markChatRead("private", currentClass.id, selectedPerson.id);
-    status.textContent = "Личная переписка · " + selectedPerson.username;
-    await refreshSidebar();
+    const personId = selectedPerson.id;
+    return serializedLoad("load:private:" + personId, async () => {
+      if (activeMode !== "personal" || selectedPerson?.id !== personId) return;
+      const key = "private:" + personId;
+      if (!loadedChats.has(key)) showMessageSkeleton();
+      const { data, error } = await db.from("private_messages")
+        .select("id, sender_id, recipient_id, body, image_path, created_at")
+        .eq("class_id", currentClass.id)
+        .or(`and(sender_id.eq.${currentUser.id},recipient_id.eq.${personId}),and(sender_id.eq.${personId},recipient_id.eq.${currentUser.id})`)
+        .order("created_at", { ascending: true }).limit(200);
+      if (error) throw error;
+      if (activeMode !== "personal" || selectedPerson?.id !== personId) return;
+      loadedChats.add(key);
+      await renderMessages(data, "personal");
+      await markChatRead("private", currentClass.id, personId);
+      status.textContent = "Личная переписка · " + selectedPerson.username;
+      await refreshSidebar();
+    });
   }
 
   async function loadGroupMessages() {
     if (!selectedGroup) return;
-    const key = "group:" + selectedGroup.id;
-    if (!loadedChats.has(key)) showMessageSkeleton();
-    const { data, error } = await db.from("custom_chat_messages")
-      .select("id, sender_id, body, image_path, created_at, profiles(username, avatar_path)")
-      .eq("chat_id", selectedGroup.id)
-      .order("created_at", { ascending: true }).limit(200);
-    if (error) throw error;
-    loadedChats.add(key);
-    await renderMessages(data, "group");
-    await markChatRead("group", selectedGroup.id);
-    status.textContent = "Групповой чат · " + selectedGroup.name;
-    await refreshUnreadBadges();
+    const groupId = selectedGroup.id;
+    return serializedLoad("load:group:" + groupId, async () => {
+      if (activeMode !== "group" || selectedGroup?.id !== groupId) return;
+      const key = "group:" + groupId;
+      if (!loadedChats.has(key)) showMessageSkeleton();
+      const { data, error } = await db.from("custom_chat_messages")
+        .select("id, sender_id, body, image_path, created_at, profiles(username, avatar_path)")
+        .eq("chat_id", groupId)
+        .order("created_at", { ascending: true }).limit(200);
+      if (error) throw error;
+      if (activeMode !== "group" || selectedGroup?.id !== groupId) return;
+      loadedChats.add(key);
+      await renderMessages(data, "group");
+      await markChatRead("group", groupId);
+      status.textContent = "Групповой чат · " + selectedGroup.name;
+      await refreshUnreadBadges();
+    });
   }
 
   async function openClassChat() {
@@ -1861,17 +2114,61 @@ async function showMessenger() {
     await loadClassMessages();
   }
 
+  if (currentProfile.role === "student") {
+    try {
+      const calls = await loadMyCalls();
+      const unacknowledged = calls.filter(c => !c.acknowledged_at);
+      if (unacknowledged.length > 0) {
+        setTimeout(() => {
+          openCallsModal();
+          status.textContent = `У тебя ${unacknowledged.length} непрочитанн${unacknowledged.length === 1 ? "ый вызов" : "ых вызовов"} от учителя.`;
+        }, 500);
+      }
+    } catch (err) { console.warn("Check calls:", err); }
+  }
+
+  if (getNotificationsEnabled()) {
+    requestNotificationPermission().catch(() => {});
+  }
+
   presenceRefreshTimer = setInterval(() => renderPresencePanel(), 60 * 1000);
 
   realtimeChannel = db
     .channel("va-chat-" + currentClass.id + "-" + currentUser.id)
-    .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, () => {
-      if (activeMode === "class") loadClassMessages().catch(error => { status.textContent = readableError(error); });
-      else refreshUnreadBadges();
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, payload => {
+      const item = payload.new;
+      if (item && item.user_id !== currentUser.id) {
+        const sender = classmates.find(p => p.id === item.user_id);
+        notify(
+          "Новое сообщение в классе",
+          (sender?.username ? sender.username + ": " : "") + (item.body || "📎 Файл"),
+          "class-" + item.id
+        );
+      }
+      if (activeMode === "class") {
+        loadClassMessages().catch(error => { status.textContent = readableError(error); });
+      } else {
+        refreshUnreadBadges();
+      }
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, payload => {
-      const item = payload.new || payload.old;
-      if (activeMode === "personal" && selectedPerson && item && (
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, () => {
+      if (activeMode === "class") loadClassMessages().catch(() => {});
+    })
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, () => {
+      if (activeMode === "class") loadClassMessages().catch(() => {});
+    })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, payload => {
+      const item = payload.new;
+      if (!item) return;
+      if (item.recipient_id === currentUser.id) {
+        const sender = classmates.find(p => p.id === item.sender_id);
+        notify(
+          "Личное сообщение",
+          (sender?.username ? sender.username + ": " : "") + (item.body || "📎 Файл"),
+          "dm-" + item.id
+        );
+      }
+      if (activeMode === "personal" && selectedPerson && (
         (item.sender_id === currentUser.id && item.recipient_id === selectedPerson.id) ||
         (item.sender_id === selectedPerson.id && item.recipient_id === currentUser.id)
       )) loadPersonalMessages();
@@ -1898,11 +2195,23 @@ async function showMessenger() {
     })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "teacher_calls", filter: "class_id=eq." + currentClass.id }, payload => {
       const call = payload.new;
-      if (currentProfile.role === "student" && call?.student_id === currentUser.id) {
+      if (!call) return;
+      if (currentProfile.role === "student" && call.student_id === currentUser.id) {
         status.textContent = "У тебя новый вызов от учителя. Открой «Вызовы».";
+        notify("Вызов от учителя", call.reason || "Тебя вызывают", "call-" + call.id);
         openCallsModal();
-      } else if (currentProfile.role === "teacher" && call?.teacher_id === currentUser.id) {
+      } else if (currentProfile.role === "teacher" && call.teacher_id === currentUser.id) {
         status.textContent = "Вызов ученику отправлен.";
+      }
+    })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "teacher_calls", filter: "class_id=eq." + currentClass.id }, payload => {
+      const call = payload.new;
+      if (!call) return;
+      if (currentProfile.role === "teacher" && call.teacher_id === currentUser.id && call.acknowledged_at) {
+        status.textContent = "✓ Ученик прочитал вызов";
+      }
+      if (currentProfile.role === "student" && call.student_id === currentUser.id) {
+        status.textContent = "Статус вызова обновлён.";
       }
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "school_presence" }, () => {
@@ -1954,7 +2263,6 @@ async function init() {
       }
       localStorage.removeItem("vachat_class_id");
     }
-    // Восстанавливаем auth-card из DOM (мог остаться если не было messenger)
     const existingCard = document.querySelector(".auth-card");
     if (existingCard && existingCard.parentElement !== app) app.append(existingCard);
     className.value = ""; classPassword.value = "";
