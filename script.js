@@ -142,7 +142,11 @@ const ICONS = {
   exitFs: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
   volume: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
   muted: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
-  pip: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>'
+  pip: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0H3a9 9 0 0 0 8 8.94V23h2v-3.06A9 9 0 0 0 21 11h-2z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
 };
 
 const LOGO_OPTIONS = {
@@ -158,6 +162,7 @@ function renderBrandLogo(container) {
   if (!container) return;
   const logoKey = localStorage.getItem("vachat_logo_key") || "default";
   container.innerHTML = LOGO_OPTIONS[logoKey] || LOGO_OPTIONS.default;
+  container.querySelectorAll("svg path").forEach(p => p.setAttribute("fill", "#fff"));
 }
 
 function icon(name, className = "") {
@@ -185,7 +190,6 @@ function makeButton(text, className, callback) {
   return button;
 }
 
-// Функция для зажатия кнопки с зарядкой
 function makeButtonCharging(btn, onComplete, durationMs = 1000) {
   let animId = null;
   let startTime = 0;
@@ -195,7 +199,7 @@ function makeButtonCharging(btn, onComplete, durationMs = 1000) {
     if (!startTime) startTime = time;
     const elapsed = time - startTime;
     const progress = Math.min((elapsed / durationMs) * 100, 100);
-    
+
     btn.style.setProperty("--progress", progress);
 
     if (progress >= 100) {
@@ -203,7 +207,7 @@ function makeButtonCharging(btn, onComplete, durationMs = 1000) {
       btn.classList.add("is-charged");
       if (navigator.vibrate) navigator.vibrate(50);
       onComplete();
-      
+
       setTimeout(() => {
         btn.classList.remove("is-charged");
         btn.style.setProperty("--progress", 0);
@@ -227,7 +231,7 @@ function makeButtonCharging(btn, onComplete, durationMs = 1000) {
     if (!isCharging) return;
     isCharging = false;
     if (animId) cancelAnimationFrame(animId);
-    
+
     if (!btn.classList.contains("is-charged")) {
       btn.classList.remove("is-charging");
       let currentProgress = parseFloat(btn.style.getPropertyValue("--progress")) || 0;
@@ -360,22 +364,6 @@ function getSavedTheme() {
   return saved === "dark" || saved === "newyear" ? saved : "light";
 }
 
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  localStorage.setItem("vachat_theme", theme);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content",
-      theme === "dark" ? "#0b1220" :
-      theme === "newyear" ? "#0f172a" : "#10b981");
-  }
-  if (document.body) syncSnow();
-  else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
-}
-
-applyTheme(getSavedTheme());
-
-/* ---------- Снегопад для новогодней темы ---------- */
 let snowLayer = null;
 let snowTimer = null;
 
@@ -417,6 +405,33 @@ function syncSnow() {
     console.warn("Snow error:", err);
   }
 }
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("vachat_theme", theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content",
+      theme === "dark" ? "#0b1220" :
+      theme === "newyear" ? "#0f172a" : "#10b981");
+  }
+  if (document.body) syncSnow();
+  else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
+    // переинициализация новогодних эффектов при смене темы
+  if (typeof initNewYearFX === "function") {
+    // вызываем после того, как theme установлен
+    setTimeout(() => {
+      ensureTree();
+      ensureSnowGround();
+    }, 50);
+  }
+    setTimeout(() => {
+    if (typeof ensureTree === "function") ensureTree();
+    if (typeof ensureSnowGround === "function") ensureSnowGround();
+  }, 100);
+}
+
+applyTheme(getSavedTheme());
 
 // ======================================
 // МОДАЛЬНЫЕ
@@ -469,13 +484,14 @@ function chooseChatMedia() {
   return new Promise(resolve => {
     const input = document.createElement("input");
     input.type = "file";
+    input.multiple = true;
     input.accept = "image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov";
     input.style.display = "none";
     document.body.append(input);
     input.addEventListener("change", () => {
-      const file = input.files?.[0] || null;
+      const files = input.files ? Array.from(input.files) : [];
       input.remove();
-      resolve(file);
+      resolve(files);
     }, { once: true });
     input.click();
   });
@@ -492,21 +508,37 @@ async function uploadImage(file, folder) {
   return path;
 }
 
+// в uploadChatMedia
 async function uploadChatMedia(file, folder) {
   if (!file) return null;
   const isImage = file.type.startsWith("image/");
   const isVideo = file.type.startsWith("video/");
-  if (!isImage && !isVideo) throw new Error("Можно отправлять только изображения и видео.");
-  const maxSize = isVideo ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
-  if (file.size > maxSize) throw new Error(isVideo ? "Видео должно быть не больше 50 МБ." : "Изображение должно быть не больше 5 МБ.");
-  const ext = (file.name.split(".").pop() || (isVideo ? "mp4" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "") || (isVideo ? "mp4" : "jpg");
-  const path = `${folder}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
+  const isAudio = file.type.startsWith("audio/") || file.type === "application/octet-stream";
+  if (!isImage && !isVideo && !isAudio) throw new Error("Можно отправлять только изображения, видео и аудио.");
+  const maxSize = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (file.size > maxSize) throw new Error(isVideo ? "Видео не больше 50 МБ." : "Файл слишком большой.");
+  const ext = (file.name.split(".").pop() || (isVideo ? "mp4" : isAudio ? "webm" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+
+  // ✅ используем octet-stream, чтобы Supabase не ругался на audio/webm
+  const contentType = isImage ? file.type
+    : isVideo ? file.type
+    : "application/octet-stream";
+
+  // Prefix audio objects so WebM voice notes cannot be mistaken for WebM video.
+  const prefix = isAudio ? "audio-" : "";
+  const path = `${folder}/${prefix}${crypto.randomUUID()}.${ext}`;
+  const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType });
   if (error) throw error;
   return path;
 }
 
-function isVideoMedia(path) { return /\.(mp4|webm|mov|m4v|ogv)$/i.test(path || ""); }
+function isAudioMedia(path) {
+  const name = (path || "").split("/").pop() || "";
+  return /^audio-.*\.(webm|ogg|mp3|m4a|wav)$/i.test(name) || /\.(ogg|mp3|m4a|wav)$/i.test(name);
+}
+function isVideoMedia(path) {
+  return /\.(mp4|webm|mov|m4v|ogv)$/i.test(path || "") && !isAudioMedia(path);
+}
 
 const imageUrlCache = new Map();
 const IMAGE_URL_CACHE_MS = 50 * 60 * 1000;
@@ -557,7 +589,7 @@ async function changeAvatar() {
 }
 
 // ======================================
-// КАСТОМНЫЙ ПЛЕЕР
+// ВИДЕОПЛЕЕР
 // ======================================
 
 const VIDEO_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -942,10 +974,10 @@ async function showMessenger() {
   const topbar = makeElement("header", "topbar");
   const brand = makeElement("div", "brand");
   const brandIcon = makeElement("div", "brand-icon");
-  
+
   window.currentBrandIconElement = brandIcon;
   renderBrandLogo(brandIcon);
-  
+
   brandIcon.style.cursor = "pointer";
   brandIcon.setAttribute("title", "VA Chat");
 
@@ -973,14 +1005,12 @@ async function showMessenger() {
   const identity = makeElement("div", "user-identity",
     currentProfile.username + " · " + (currentProfile.role === "teacher" ? "Учитель" : "Ученик"));
 
-  // --- Эффект волн при зажатии на 5 секунд ---
   let holdTimer = null;
-  
   const triggerWaves = () => {
     const rect = identity.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
-    
+
     let count = 0;
     const waveInterval = setInterval(() => {
       const wave = makeElement("div", "va-wave");
@@ -990,29 +1020,19 @@ async function showMessenger() {
       wave.style.height = "100px";
       document.body.append(wave);
       setTimeout(() => wave.remove(), 2000);
-      
+
       count++;
       if (count > 8) clearInterval(waveInterval);
     }, 150);
 
     if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
   };
-
   const startHold = (e) => {
-    if (e.type === "touchstart" && e.cancelable) {
-      e.preventDefault();
-    }
+    if (e.type === "touchstart" && e.cancelable) e.preventDefault();
     if (holdTimer) clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      triggerWaves();
-      holdTimer = null;
-    }, 5000);
+    holdTimer = setTimeout(() => { triggerWaves(); holdTimer = null; }, 5000);
   };
-
-  const cancelHold = () => {
-    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-  };
-
+  const cancelHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
   identity.addEventListener("mousedown", startHold);
   identity.addEventListener("touchstart", startHold, { passive: false });
   identity.addEventListener("mouseup", cancelHold);
@@ -1020,7 +1040,6 @@ async function showMessenger() {
   identity.addEventListener("touchend", cancelHold);
   identity.addEventListener("touchcancel", cancelHold);
   identity.addEventListener("contextmenu", (e) => e.preventDefault());
-  // ---------------------------------------------
 
   const callsButton = makeButton("", "secondary-btn calls-open-btn", () => openCallsModal());
   callsButton.append(icon("bell"), document.createTextNode(currentProfile.role === "teacher" ? " Мои вызовы" : " Вызовы"));
@@ -1053,29 +1072,47 @@ async function showMessenger() {
   textarea.maxLength = 2000;
   textarea.setAttribute("aria-label", "Текст сообщения");
 
+  function autoResizeTextarea() {
+    textarea.style.height = "40px";
+    textarea.style.height = Math.min(140, Math.max(40, textarea.scrollHeight)) + "px";
+    textarea.classList.toggle("is-multiline", textarea.scrollHeight > 44);
+  }
+
+  function getSendMode() {
+    return localStorage.getItem("vachat_send_mode") === "ctrlenter" ? "ctrlenter" : "enter";
+  }
+  function setSendMode(m) {
+    localStorage.setItem("vachat_send_mode", m);
+  }
+
   const attachBtn = makeButton("", "attach-btn", async () => {
-    const file = await chooseChatMedia();
-    if (file) {
-      selectedFile = file;
-      const kind = file.type.startsWith("video/") ? "Видео" : "Изображение";
-      status.textContent = `${kind} прикреплено: ${file.name}`;
-      showAttachmentPreview(file);
+    const files = await chooseChatMedia();
+    if (files && files.length) {
+      selectedFiles = files;
+      showAttachmentPreview(selectedFiles);
+      status.textContent = `Прикреплено файлов: ${files.length}`;
     }
   });
   attachBtn.append(icon("attach"));
-  attachBtn.setAttribute("title", "Прикрепить файл");
+  attachBtn.setAttribute("title", "Прикрепить файлы (можно несколько)");
+
+  const voiceBtn = makeElement("button", "voice-rec-btn");
+  voiceBtn.type = "button";
+  voiceBtn.innerHTML = ICONS.mic;
+  voiceBtn.title = "Записать голосовое";
+  voiceBtn.setAttribute("aria-label", "Записать голосовое");
 
   const sendBtn = makeElement("button", "send-btn");
-  sendBtn.type = "button"; // Заменили submit на button
+  sendBtn.type = "button";
   sendBtn.append(icon("send"), makeElement("span", "send-text", "Отправить"));
   sendBtn.setAttribute("aria-label", "Отправить сообщение");
 
   makeButtonCharging(sendBtn, () => {
     if (composer.requestSubmit) composer.requestSubmit();
     else composer.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-  }, 800); // 800 мс = 0.8 секунды для зарядки
+  }, 800);
 
-  composer.append(textarea, attachBtn, sendBtn);
+  composer.append(textarea, attachBtn, voiceBtn, sendBtn);
   panel.append(heading, messages, attachmentPreview, composer, status);
   layout.append(sidebar, panel);
   shell.append(topbar, tabs, layout);
@@ -1084,75 +1121,146 @@ async function showMessenger() {
   let activeMode = "class";
   let selectedPerson = null;
   let selectedGroup = null;
-  let selectedFile = null;
-  let selectedFileUrl = null;
+  let selectedFiles = [];
+
+  const drafts = new Map();
+  function chatKey() {
+    if (activeMode === "personal") return "private:" + (selectedPerson?.id || "");
+    if (activeMode === "group") return "group:" + (selectedGroup?.id || "");
+    return "class:" + currentClass.id;
+  }
+  function saveDraft() {
+    const key = chatKey();
+    const val = textarea.value;
+    if (val && val.trim()) drafts.set(key, val);
+    else drafts.delete(key);
+  }
+  function restoreDraft() {
+    const key = chatKey();
+    textarea.value = drafts.get(key) || "";
+    autoResizeTextarea();
+  }
+
+  textarea.addEventListener("input", () => { autoResizeTextarea(); saveDraft(); });
+  autoResizeTextarea();
+
+  textarea.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    if (e.isComposing) return;
+    const smode = getSendMode();
+    const wantSend = smode === "enter"
+      ? (!e.ctrlKey && !e.metaKey && !e.shiftKey)
+      : (e.ctrlKey || e.metaKey);
+    if (wantSend) {
+      e.preventDefault();
+      if (composer.requestSubmit) composer.requestSubmit();
+      else composer.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
+  });
+
   let classmates = [];
   let customChats = [];
   let presenceRows = [];
   let presencePanel = null;
   let presenceCollapsed = localStorage.getItem("vachat_presence_collapsed") === "1";
 
-  // --------------------------------------
-  // ПРЕВЬЮ ВЛОЖЕНИЯ
-  // --------------------------------------
-
-  function showAttachmentPreview(file) {
-    if (selectedFileUrl) URL.revokeObjectURL(selectedFileUrl);
-    attachmentPreview.replaceChildren();
-    const isVideo = file.type.startsWith("video/");
-    const item = makeElement("div", "attachment-item");
-    const thumb = makeElement("div", "attachment-thumb");
-    selectedFileUrl = URL.createObjectURL(file);
-    if (isVideo) {
-      const video = document.createElement("video");
-      video.src = selectedFileUrl;
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = "metadata";
-      thumb.append(video);
-      video.addEventListener("loadeddata", () => {
-        try { video.currentTime = Math.min(0.5, (video.duration || 1) / 2); } catch (_) {}
-      }, { once: true });
-      const playBadge = makeElement("span", "attachment-play");
-      playBadge.innerHTML = ICONS.play;
-      thumb.append(playBadge);
-    } else {
-      const img = document.createElement("img");
-      img.src = selectedFileUrl;
-      img.alt = "Превью";
-      thumb.append(img);
+  // ------------------------------
+  // ГОЛОСОВЫЕ
+  // ------------------------------
+  let mediaRecorder = null;
+  let recChunks = [];
+  let recTimer = null;
+  let recSeconds = 0;
+  voiceBtn.addEventListener("click", async () => {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.stop();
+      return;
     }
-    const info = makeElement("div", "attachment-info");
-    info.append(
-      makeElement("span", "attachment-name", file.name),
-      makeElement("span", "attachment-size", `${formatBytes(file.size)} · ${isVideo ? "Видео" : "Фото"}`)
-    );
-    const removeBtn = makeButton("", "attachment-remove", () => {
-      selectedFile = null;
-      clearAttachmentPreview();
-      status.textContent = "Вложение убрано";
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      recChunks = [];
+      mediaRecorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        clearInterval(recTimer);
+        voiceBtn.classList.remove("recording");
+        stream.getTracks().forEach(t => t.stop());
+        const type = mediaRecorder.mimeType || "audio/webm";
+        const blob = new Blob(recChunks, { type });
+        if (blob.size < 500) return;
+        const ext = type.includes("ogg") ? "ogg" : "webm";
+        const file = new File([blob], `voice-${Date.now()}.${ext}`, { type });
+        selectedFiles = [file];
+        showAttachmentPreview(selectedFiles);
+        status.textContent = "Голосовое готово — нажми «Отправить».";
+      };
+      mediaRecorder.start();
+      voiceBtn.classList.add("recording");
+      recSeconds = 0;
+      voiceBtn.title = "Идёт запись… Нажми, чтобы остановить";
+      recTimer = setInterval(() => { recSeconds++; voiceBtn.title = `Запись ${recSeconds}с — нажми, чтобы остановить`; }, 1000);
+    } catch (err) {
+      status.textContent = "Нет доступа к микрофону: " + err.message;
+    }
+  });
+
+  // ------------------------------
+  // ПРЕВЬЮ ВЛОЖЕНИЙ
+  // ------------------------------
+  function showAttachmentPreview(files) {
+    attachmentPreview.replaceChildren();
+    if (!files || !files.length) { attachmentPreview.classList.add("hidden"); return; }
+    files.forEach((file, idx) => {
+      const isVideo = file.type.startsWith("video/");
+      const isAudio = file.type.startsWith("audio/");
+      const item = makeElement("div", "attachment-item");
+      const thumb = makeElement("div", "attachment-thumb");
+      const url = URL.createObjectURL(file);
+      if (isVideo) {
+        const v = document.createElement("video");
+        v.src = url; v.muted = true; v.playsInline = true; v.preload = "metadata";
+        thumb.append(v);
+      } else if (isAudio) {
+        thumb.innerHTML = ICONS.mic;
+        thumb.style.display = "flex";
+        thumb.style.alignItems = "center";
+        thumb.style.justifyContent = "center";
+        thumb.style.color = "var(--primary-strong)";
+      } else {
+        const img = document.createElement("img");
+        img.src = url; img.alt = file.name;
+        thumb.append(img);
+      }
+      const info = makeElement("div", "attachment-info");
+      info.append(
+        makeElement("span", "attachment-name", file.name),
+        makeElement("span", "attachment-size", `${formatBytes(file.size)} · ${isVideo ? "Видео" : isAudio ? "Аудио" : "Фото"}`)
+      );
+      const removeBtn = makeButton("", "attachment-remove", () => {
+        selectedFiles.splice(idx, 1);
+        showAttachmentPreview(selectedFiles);
+      });
+      removeBtn.append(icon("close"));
+      item.append(thumb, info, removeBtn);
+      attachmentPreview.append(item);
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
     });
-    removeBtn.append(icon("close"));
-    removeBtn.setAttribute("aria-label", "Убрать вложение");
-    item.append(thumb, info, removeBtn);
-    attachmentPreview.append(item);
     attachmentPreview.classList.remove("hidden");
   }
 
   function clearAttachmentPreview() {
     attachmentPreview.replaceChildren();
     attachmentPreview.classList.add("hidden");
-    if (selectedFileUrl) { URL.revokeObjectURL(selectedFileUrl); selectedFileUrl = null; }
+    selectedFiles = [];
   }
 
-  // --------------------------------------
+  // ------------------------------
   // НАСТРОЙКИ
-  // --------------------------------------
-
+  // ------------------------------
   async function openSettingsModal() {
     const content = makeElement("div", "settings-content");
 
-    // --- Профиль ---
     const profileSection = makeElement("section", "settings-section");
     profileSection.append(makeElement("h3", "settings-section-title", "Профиль"));
     const profileCard = makeElement("div", "settings-profile");
@@ -1174,16 +1282,14 @@ async function showMessenger() {
     profileCard.append(avatarWrap, profileInfo);
     profileSection.append(profileCard);
 
-    // --- Внешний вид ---
     const appearanceSection = makeElement("section", "settings-section");
     appearanceSection.append(makeElement("h3", "settings-section-title", "Внешний вид"));
 
     const themeOptions = [
-      { key: "light", label: "Светлая тема", icon: ICONS.sun },
-      { key: "dark", label: "Тёмная тема", icon: ICONS.moon },
-      { key: "newyear", label: "Новогодняя тема", icon: "🎄" }
+      { key: "light", label: "Светлая", sticker: "☀️" },
+      { key: "dark", label: "Тёмная", sticker: "🌙" },
+      { key: "newyear", label: "Новогодняя", sticker: "🎄" }
     ];
-
     const themeGrid = makeElement("div", "settings-theme-grid");
     themeGrid.style.display = "grid";
     themeGrid.style.gridTemplateColumns = "repeat(3, 1fr)";
@@ -1204,9 +1310,9 @@ async function showMessenger() {
       btn.style.cursor = "pointer";
       btn.style.font = "inherit";
       btn.style.color = "var(--text)";
-      btn.innerHTML = `<span style="font-size:20px;line-height:1">${typeof opt.icon === "string" ? opt.icon : ""}</span>`;
-      if (typeof opt.icon !== "string") btn.firstElementChild.append(opt.icon);
-      btn.append(makeElement("span", "settings-theme-label", opt.label));
+      const iconWrap = makeElement("span", "settings-theme-sticker", opt.sticker);
+      iconWrap.setAttribute("aria-hidden", "true");
+      btn.append(iconWrap, makeElement("span", "settings-theme-label", opt.label));
       btn.addEventListener("click", () => {
         applyTheme(opt.key);
         themeGrid.querySelectorAll(".settings-theme-option").forEach(b => {
@@ -1221,10 +1327,25 @@ async function showMessenger() {
       });
       themeGrid.append(btn);
     });
-
     appearanceSection.append(themeGrid);
 
-    // --- Логотип ---
+    const sendRow = makeElement("div", "settings-row");
+    const sendLeft = makeElement("div", "settings-row-left");
+    sendLeft.append(makeElement("div", "settings-row-text", "Отправка по Enter"));
+    const sendToggle = makeElement("button", "settings-toggle" + (getSendMode() === "enter" ? " is-on" : ""));
+    sendToggle.type = "button";
+    sendToggle.innerHTML = '<span class="settings-toggle-knob"></span>';
+    sendToggle.addEventListener("click", () => {
+      const next = getSendMode() === "enter" ? "ctrlenter" : "enter";
+      setSendMode(next);
+      sendToggle.classList.toggle("is-on", next === "enter");
+      sendLeft.querySelector(".settings-row-text").textContent =
+        next === "enter" ? "Отправка по Enter" : "Отправка по Ctrl+Enter";
+    });
+    sendRow.append(sendLeft, sendToggle);
+    appearanceSection.append(sendRow);
+    if (window.attachNewYearButton) window.attachNewYearButton(appearanceSection);
+
     const logoSection = makeElement("section", "settings-section");
     logoSection.append(makeElement("h3", "settings-section-title", "Иконка приложения"));
     const logoGrid = makeElement("div", "settings-logo-grid");
@@ -1246,7 +1367,6 @@ async function showMessenger() {
     });
     logoSection.append(logoGrid);
 
-    // --- Уведомления ---
     const notifSection = makeElement("section", "settings-section");
     notifSection.append(makeElement("h3", "settings-section-title", "Уведомления"));
     const notifRow = makeElement("div", "settings-row");
@@ -1257,7 +1377,6 @@ async function showMessenger() {
     let notifEnabled = getNotificationsEnabled();
     const notifToggle = makeElement("button", "settings-toggle");
     notifToggle.type = "button";
-    notifToggle.setAttribute("role", "switch");
     notifToggle.innerHTML = '<span class="settings-toggle-knob"></span>';
     function renderNotifToggle() {
       notifToggle.classList.toggle("is-on", notifEnabled);
@@ -1284,17 +1403,15 @@ async function showMessenger() {
     notifRow.append(notifLeft, notifToggle);
     notifSection.append(notifRow);
 
-    // --- О приложении ---
     const aboutSection = makeElement("section", "settings-section");
     aboutSection.append(makeElement("h3", "settings-section-title", "О приложении"));
     const aboutCard = makeElement("div", "settings-about");
     aboutCard.append(
       makeElement("div", "settings-about-brand", "VA Chat"),
-      makeElement("p", "settings-about-text", "Школьный мессенджер для общения с классом. Версия 1.0")
+      makeElement("p", "settings-about-text", "Школьный мессенджер для общения с классом. Версия 1.1")
     );
     aboutSection.append(aboutCard);
 
-    // --- Выход ---
     const logoutWrap = makeElement("section", "settings-section");
     const logoutBtn = makeButton("", "settings-logout-btn", async () => { closeSettings(); await logout(); });
     logoutBtn.append(icon("logout"), document.createTextNode(" Выйти из аккаунта"));
@@ -1305,10 +1422,9 @@ async function showMessenger() {
     function closeSettings() { settingsModal.close(); }
   }
 
-  // --------------------------------------
+  // ------------------------------
   // UI ХЕЛПЕРЫ
-  // --------------------------------------
-
+  // ------------------------------
   function setActiveTab(which) {
     classTab.classList.toggle("active", which === "class");
     personalTab.classList.toggle("active", which === "personal");
@@ -1329,6 +1445,7 @@ async function showMessenger() {
   }
 
   async function showMobileChatList() {
+    saveDraft();
     selectedPerson = null; selectedGroup = null;
     layout.classList.remove("mobile-chat-open");
     setHeading(activeMode === "personal" ? "Личные сообщения" : "Мои чаты", "Выбери чат, чтобы открыть переписку");
@@ -1399,7 +1516,7 @@ async function showMessenger() {
     const header = makeElement("div", "presence-panel-header");
     const title = makeElement("p", "sidebar-caption", "Присутствие в школе");
     const toggle = makeButton(
-      presenceCollapsed ? "Показать ︿" : "Свернуть ﹀",
+      presenceCollapsed ? "Показать" : "Свернуть",
       "presence-collapse-toggle",
       () => {
         presenceCollapsed = !presenceCollapsed;
@@ -1413,10 +1530,7 @@ async function showMessenger() {
     presencePanel.append(header);
 
     const content = makeElement("div", "presence-panel-content");
-    if (presenceCollapsed) {
-      presencePanel.append(content);
-      return;
-    }
+    if (presenceCollapsed) { presencePanel.append(content); return; }
 
     const ownRow = presenceRows.find(row => row.user_id === currentUser.id);
     const ownPresent = isPresentToday(ownRow);
@@ -1445,6 +1559,7 @@ async function showMessenger() {
       const row = presenceRows.find(item => item.user_id === person.id);
       const present = isPresentToday(row);
       const item = makeElement("div", "presence-person");
+      item.style.flexWrap = "wrap";
       const identity = makeElement("div", "presence-person-identity");
       identity.append(
         makeElement("span", "presence-person-name", person.username),
@@ -1458,6 +1573,9 @@ async function showMessenger() {
     presencePanel.append(content);
   }
 
+  // ------------------------------
+  // ВЫЗОВЫ
+  // ------------------------------
   async function openCreateCallModal(student) {
     const content = makeElement("div");
     content.append(makeElement("p", "call-modal-description", `Ученик: ${student.username}. Укажи, зачем нужно подойти.`));
@@ -1545,6 +1663,9 @@ async function showMessenger() {
     }
   }
 
+  // ------------------------------
+  // SIDEBAR
+  // ------------------------------
   async function renderSidebarNow() {
     const chatsWrapper = makeElement("div", "sidebar-chats");
     chatsWrapper.append(makeElement("h2", "", activeMode === "personal" ? "Одноклассники" : "Мои чаты"));
@@ -1666,6 +1787,9 @@ async function showMessenger() {
     scheduleSidebarRefresh();
   }
 
+  // ------------------------------
+  // РЕНДЕР СООБЩЕНИЙ
+  // ------------------------------
   function getChatRenderKey(kind) {
     if (kind === "class") return "class:" + currentClass.id;
     if (kind === "group") return "group:" + (selectedGroup?.id || "");
@@ -1681,6 +1805,8 @@ async function showMessenger() {
     const mine = item.sender_id === currentUser.id || item.user_id === currentUser.id;
     const bubble = makeElement("article", "chat-message" + (mine ? " mine" : ""));
     bubble.dataset.createdAt = item.created_at;
+    bubble.dataset.messageId = item.id;
+
     if (kind !== "personal") {
       const authorRow = makeElement("div", "message-author-row");
       const author = item.profiles || (mine ? currentProfile : null);
@@ -1690,10 +1816,24 @@ async function showMessenger() {
       );
       bubble.append(authorRow);
     }
+
     if (item.body) bubble.append(makeElement("div", "message-body", item.body));
     if (item.image_path) {
       const url = await getImageUrl(item.image_path);
-      if (url && isVideoMedia(item.image_path)) {
+      if (url && isAudioMedia(item.image_path)) {
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.preload = "metadata";
+        audio.className = "message-audio-player";
+        const source = document.createElement("source");
+        source.src = url;
+        source.type = item.image_path.endsWith(".ogg") ? "audio/ogg"
+          : item.image_path.endsWith(".m4a") ? "audio/mp4"
+          : item.image_path.endsWith(".mp3") ? "audio/mpeg"
+          : "audio/webm";
+        audio.append(source);
+        bubble.append(audio);
+      } else if (url && isVideoMedia(item.image_path)) {
         bubble.append(createVideoPlayer(url, "Видео в сообщении"));
       } else if (url) {
         const img = makeElement("img", "message-image");
@@ -1702,6 +1842,7 @@ async function showMessenger() {
         bubble.append(img);
       } else bubble.append(makeElement("p", "message-image-error", "Не удалось загрузить файл."));
     }
+
     const footer = makeElement("div", "message-footer");
     footer.append(makeElement("time", "message-time", formatTime(item.created_at)));
     if (mine) {
@@ -1712,12 +1853,104 @@ async function showMessenger() {
       receipt.setAttribute("aria-label", isRead ? "Прочитано" : "Отправлено");
       footer.append(receipt);
     }
-    const canDelete = mine
-      || (kind === "class" && currentProfile.role === "teacher")
-      || (kind === "group" && selectedGroup?.created_by === currentUser.id);
-    if (canDelete) footer.append(makeButton("Удалить", "delete-message-btn", () => deleteMessage(item.id, kind)));
+
+    // ✅ меню — через pointerdown, чтобы работало и на телефоне
+    bubble.addEventListener("pointerdown", (e) => {
+      if (e.button !== 2) return; // только правая кнопка
+      e.preventDefault();
+      e.stopPropagation();
+      const items = [];
+      if (item.body) items.push({ label: "Копировать текст", icon: ICONS.copy, action: () => navigator.clipboard?.writeText(item.body) });
+      if (mine) items.push({ label: "Изменить", icon: ICONS.edit, action: () => editMessage(item.id, kind, item.body) });
+      const canDelete = mine
+        || (kind === "class" && currentProfile.role === "teacher")
+        || (kind === "group" && selectedGroup?.created_by === currentUser.id);
+      if (canDelete) items.push({ sep: true }, { label: "Удалить", icon: ICONS.trash, danger: true, action: () => deleteMessage(item.id, kind) });
+      if (items.length) openContextMenu(e.clientX, e.clientY, items);
+    });
+
+    // fallback: длинный тап для тач-устройств
+    let touchTimer = null;
+    bubble.addEventListener("touchstart", (e) => {
+      touchTimer = setTimeout(() => {
+        const t = e.touches[0];
+        const items = [];
+        if (item.body) items.push({ label: "Копировать текст", icon: ICONS.copy, action: () => navigator.clipboard?.writeText(item.body) });
+        if (mine) items.push({ label: "Изменить", icon: ICONS.edit, action: () => editMessage(item.id, kind, item.body) });
+        const canDelete = mine
+          || (kind === "class" && currentProfile.role === "teacher")
+          || (kind === "group" && selectedGroup?.created_by === currentUser.id);
+        if (canDelete) items.push({ sep: true }, { label: "Удалить", icon: ICONS.trash, danger: true, action: () => deleteMessage(item.id, kind) });
+        if (items.length) openContextMenu(t.clientX, t.clientY, items);
+      }, 500);
+    }, { passive: true });
+    bubble.addEventListener("touchend", () => clearTimeout(touchTimer));
+    bubble.addEventListener("touchcancel", () => clearTimeout(touchTimer));
+    bubble.addEventListener("touchmove", () => clearTimeout(touchTimer));
+
+    // fallback: обычный contextmenu (не мешаем другим)
+    bubble.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const items = [];
+      if (item.body) items.push({ label: "Копировать текст", icon: ICONS.copy, action: () => navigator.clipboard?.writeText(item.body) });
+      if (mine) items.push({ label: "Изменить", icon: ICONS.edit, action: () => editMessage(item.id, kind, item.body) });
+      const canDelete = mine
+        || (kind === "class" && currentProfile.role === "teacher")
+        || (kind === "group" && selectedGroup?.created_by === currentUser.id);
+      if (canDelete) items.push({ sep: true }, { label: "Удалить", icon: ICONS.trash, danger: true, action: () => deleteMessage(item.id, kind) });
+      if (items.length) openContextMenu(e.clientX, e.clientY, items);
+    });
+
     bubble.append(footer);
     return bubble;
+  }
+
+  function openContextMenu(x, y, items) {
+  closeContextMenu();
+  const menu = makeElement("div", "va-ctx-menu");
+  items.forEach(it => {
+    if (it.sep) { menu.append(makeElement("div", "va-ctx-sep")); return; }
+    const btn = makeElement("button", "va-ctx-item" + (it.danger ? " danger" : ""));
+    btn.type = "button";
+    if (it.icon) { const ic = makeElement("span", "va-ctx-icon"); ic.innerHTML = it.icon; btn.append(ic); }
+    btn.append(document.createTextNode(it.label));
+    btn.addEventListener("click", (e) => { e.stopPropagation(); closeContextMenu(); it.action(); });
+    menu.append(btn);
+  });
+  document.body.append(menu);
+
+  // временно скрываем, чтобы измерить размер
+  menu.style.visibility = "hidden";
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, window.innerWidth - rect.width - 8) + "px";
+  menu.style.top = Math.min(y, window.innerHeight - rect.height - 8) + "px";
+  menu.style.visibility = "visible";
+
+  // закрытие: клик вне меню, Escape, скролл
+  setTimeout(() => {
+    document.addEventListener("click", closeContextMenu, { once: true });
+    document.addEventListener("scroll", closeContextMenu, { once: true, capture: true });
+    document.addEventListener("keydown", function esc(e) {
+      if (e.key === "Escape") { closeContextMenu(); document.removeEventListener("keydown", esc); }
+    });
+  }, 0);
+}
+  function closeContextMenu() {
+    document.querySelectorAll(".va-ctx-menu").forEach(m => m.remove());
+  }
+
+  async function editMessage(id, kind, oldText) {
+    const newText = prompt("Изменить сообщение:", oldText || "");
+    if (newText === null) return;
+    const trimmed = newText.trim();
+    if (!trimmed) return;
+    const table = kind === "class" ? "messages" : kind === "personal" ? "private_messages" : "custom_chat_messages";
+    const { error } = await db.from(table).update({ body: trimmed }).eq("id", id);
+    if (error) { status.textContent = "Не удалось изменить: " + readableError(error); return; }
+    if (kind === "class") await loadClassMessages();
+    else if (kind === "personal") await loadPersonalMessages();
+    else await loadGroupMessages();
   }
 
   function withRenderLock(renderKey, fn) {
@@ -1829,23 +2062,12 @@ async function showMessenger() {
 
   async function serializedLoad(key, loader) {
     let state = chatLoadState.get(key);
-    if (state && state.promise) {
-      state.pending = true;
-      return state.promise;
-    }
-    if (!state) {
-      state = { promise: null, pending: false };
-      chatLoadState.set(key, state);
-    }
+    if (state && state.promise) { state.pending = true; return state.promise; }
+    if (!state) { state = { promise: null, pending: false }; chatLoadState.set(key, state); }
     state.promise = (async () => {
       try {
-        do {
-          state.pending = false;
-          await loader();
-        } while (state.pending);
-      } finally {
-        state.promise = null;
-      }
+        do { state.pending = false; await loader(); } while (state.pending);
+      } finally { state.promise = null; }
     })();
     return state.promise;
   }
@@ -1912,28 +2134,38 @@ async function showMessenger() {
     });
   }
 
+  // ------------------------------
+  // ПЕРЕКЛЮЧЕНИЕ ЧАТОВ
+  // ------------------------------
   async function openClassChat() {
+    saveDraft();
     selectedPerson = null; selectedGroup = null;
     activeMode = "class";
     setActiveTab("class");
     if (window.matchMedia("(max-width: 760px)").matches) layout.classList.add("mobile-chat-open");
-    setHeading(currentClass.name, "Общий чат класса");
+    setHeading(currentClass.name, "Общий чат");
     textarea.placeholder = "Напиши сообщение...";
     await loadClassMessages();
+    restoreDraft();
+    textarea.focus();
   }
 
   async function openPersonalChat(person) {
+    saveDraft();
     selectedPerson = person; selectedGroup = null;
     activeMode = "personal";
     layout.classList.add("mobile-chat-open");
     setActiveTab("personal");
     await refreshSidebar();
-    setHeading(person.username, "Личная переписка");
+    setHeading(person.username, "Личный чат");
     textarea.placeholder = "Сообщение для " + person.username + "...";
     await loadPersonalMessages();
+    restoreDraft();
+    textarea.focus();
   }
 
   async function openCustomChat(chat) {
+    saveDraft();
     selectedGroup = chat; selectedPerson = null;
     activeMode = "group";
     layout.classList.add("mobile-chat-open");
@@ -1941,13 +2173,35 @@ async function showMessenger() {
     await refreshSidebar();
     const actions = makeElement("div", "heading-actions");
     actions.append(makeButton("Участники", "secondary-btn", showGroupMembers));
-    if (chat.created_by === currentUser.id) actions.append(makeButton("Настройки группы", "secondary-btn", groupSettings));
+    if (chat.created_by === currentUser.id) {
+      actions.append(makeButton("Настройки группы", "secondary-btn", groupSettings));
+      actions.append(makeButton("Удалить чат", "secondary-btn", async () => {
+        if (!confirm("Удалить групповой чат для всех?")) return;
+        const { error } = await db.from("custom_chats").delete().eq("id", chat.id);
+        if (error) { status.textContent = "Не удалось удалить: " + readableError(error); return; }
+        selectedGroup = null;
+        await loadCustomChats();
+        await switchTab("class");
+      }));
+    } else {
+      actions.append(makeButton("Выйти из чата", "secondary-btn", async () => {
+        if (!confirm("Выйти из этого группового чата?")) return;
+        const { error } = await db.rpc("remove_custom_chat_member", { p_chat_id: chat.id, p_user_id: currentUser.id });
+        if (error) { status.textContent = "Не удалось выйти: " + readableError(error); return; }
+        selectedGroup = null;
+        await loadCustomChats();
+        await switchTab("class");
+      }));
+    }
     setHeading(chat.name, "Групповой чат", actions);
     textarea.placeholder = "Сообщение в группу...";
     await loadGroupMessages();
+    restoreDraft();
+    textarea.focus();
   }
 
   async function switchTab(which) {
+    saveDraft();
     selectedPerson = null; selectedGroup = null;
     activeMode = which;
     layout.classList.remove("mobile-chat-open");
@@ -1956,8 +2210,9 @@ async function showMessenger() {
       textarea.placeholder = "Напиши сообщение...";
       if (window.matchMedia("(max-width: 760px)").matches) layout.classList.add("mobile-chat-open");
       await refreshSidebar();
-      setHeading(currentClass.name, "Общий чат класса");
+      setHeading(currentClass.name, "Общий чат");
       await loadClassMessages();
+      restoreDraft();
     } else {
       try {
         await loadClassmates();
@@ -1965,10 +2220,15 @@ async function showMessenger() {
         setHeading("Личные сообщения", "Выбери собеседника слева");
         showEmpty("Выбери одноклассника слева, чтобы начать переписку.");
         status.textContent = "Личные сообщения";
+        textarea.value = "";
+        autoResizeTextarea();
       } catch (error) { status.textContent = "Ошибка загрузки списка: " + readableError(error); }
     }
   }
 
+  // ------------------------------
+  // ГРУППОВЫЕ ЧАТЫ
+  // ------------------------------
   async function createCustomChat() {
     try {
       await loadClassmates();
@@ -2160,36 +2420,49 @@ async function showMessenger() {
     else await loadGroupMessages();
   }
 
+  // ------------------------------
+  // ОТПРАВКА
+  // ------------------------------
   composer.addEventListener("submit", async event => {
     event.preventDefault();
     const body = textarea.value.trim();
-    const file = selectedFile;
-    if (!body && !file) return;
+    const files = selectedFiles.slice();
+    if (!body && !files.length) return;
     if (body.length > 2000) { status.textContent = "Сообщение слишком длинное."; return; }
     if (activeMode === "personal" && !selectedPerson) { status.textContent = "Сначала выбери собеседника."; return; }
     if (activeMode === "group" && !selectedGroup) { status.textContent = "Сначала выбери групповой чат."; return; }
     sendBtn.disabled = true;
     try {
-      let imagePath = null;
-      if (file) {
-        let folder;
-        if (activeMode === "class") folder = `class/${currentClass.id}/${currentUser.id}`;
-        else if (activeMode === "group") folder = `groups/${selectedGroup.id}/${currentUser.id}`;
-        else folder = `private/${currentClass.id}/${currentUser.id}/${selectedPerson.id}`;
-        imagePath = await uploadChatMedia(file, folder);
-      }
-      let result;
-      if (activeMode === "class") {
-        result = await db.from("messages").insert({ class_id: currentClass.id, user_id: currentUser.id, body: body || null, image_path: imagePath });
-      } else if (activeMode === "personal") {
-        result = await db.from("private_messages").insert({ class_id: currentClass.id, sender_id: currentUser.id, recipient_id: selectedPerson.id, body: body || null, image_path: imagePath });
+      let folder;
+      if (activeMode === "class") folder = `class/${currentClass.id}/${currentUser.id}`;
+      else if (activeMode === "group") folder = `groups/${selectedGroup.id}/${currentUser.id}`;
+      else folder = `private/${currentClass.id}/${currentUser.id}/${selectedPerson.id}`;
+
+      const basePayload = activeMode === "class"
+        ? { class_id: currentClass.id, user_id: currentUser.id }
+        : activeMode === "personal"
+          ? { class_id: currentClass.id, sender_id: currentUser.id, recipient_id: selectedPerson.id }
+          : { chat_id: selectedGroup.id, sender_id: currentUser.id };
+      const table = activeMode === "class" ? "messages" : activeMode === "personal" ? "private_messages" : "custom_chat_messages";
+
+      if (files.length === 0) {
+        const { error } = await db.from(table).insert({ ...basePayload, body: body || null, image_path: null });
+        if (error) throw error;
       } else {
-        result = await db.from("custom_chat_messages").insert({ chat_id: selectedGroup.id, sender_id: currentUser.id, body: body || null, image_path: imagePath });
+        for (let i = 0; i < files.length; i++) {
+          const path = await uploadChatMedia(files[i], folder);
+          const payload = { ...basePayload, body: i === 0 ? (body || null) : null, image_path: path };
+          const { error } = await db.from(table).insert(payload);
+          if (error) throw error;
+        }
       }
-      if (result.error) throw result.error;
+
       textarea.value = "";
-      selectedFile = null;
+      drafts.delete(chatKey());
+      selectedFiles = [];
       clearAttachmentPreview();
+      if (window.celebrateMessage) window.celebrateMessage();
+      autoResizeTextarea();
       if (activeMode === "class") await loadClassMessages();
       else if (activeMode === "personal") await loadPersonalMessages();
       else await loadGroupMessages();
@@ -2197,25 +2470,22 @@ async function showMessenger() {
       status.textContent = "Ошибка отправки: " + readableError(error);
     } finally {
       sendBtn.disabled = false;
-      textarea.focus();
+      if (document.activeElement?.tagName !== "TEXTAREA") textarea.focus();
     }
   });
 
-  const results = await Promise.allSettled([
+  // ------------------------------
+  // СТАРТ
+  // ------------------------------
+  const initialLoads = await Promise.allSettled([
     loadClassmates(),
     loadCustomChats(),
     loadPresence()
   ]);
-  const failed = results.filter(r => r.status === "rejected");
-  if (failed.length) {
-    console.warn("Some initial loads failed:", failed);
+  if (initialLoads.some(r => r.status === "rejected")) {
     status.textContent = "Часть данных не загрузилась, но чат работает.";
   }
-  try {
-    await refreshSidebar();
-  } catch (err) {
-    console.warn("Sidebar error:", err);
-  }
+  try { await refreshSidebar(); } catch (err) { console.warn("Sidebar error:", err); }
 
   if (window.matchMedia("(max-width: 760px)").matches) {
     layout.classList.remove("mobile-chat-open");
@@ -2223,7 +2493,7 @@ async function showMessenger() {
     showEmpty("Выбери чат из списка, чтобы увидеть сообщения.");
     status.textContent = "Список чатов";
   } else {
-    setHeading(currentClass.name, "Общий чат класса");
+    setHeading(currentClass.name, "Общий чат");
     await loadClassMessages();
   }
 
@@ -2246,6 +2516,9 @@ async function showMessenger() {
 
   presenceRefreshTimer = setInterval(() => renderPresencePanel(), 60 * 1000);
 
+  // ------------------------------
+  // REALTIME
+  // ------------------------------
   realtimeChannel = db
     .channel("va-chat-" + currentClass.id + "-" + currentUser.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, payload => {
@@ -2286,6 +2559,12 @@ async function showMessenger() {
         (item.sender_id === selectedPerson.id && item.recipient_id === currentUser.id)
       )) loadPersonalMessages();
       else scheduleSidebarRefresh();
+    })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, () => {
+      if (activeMode === "personal") loadPersonalMessages();
+    })
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, () => {
+      if (activeMode === "personal") loadPersonalMessages();
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "custom_chat_messages" }, payload => {
       const item = payload.new || payload.old;
@@ -2355,7 +2634,7 @@ async function init() {
   try {
     const { data, error } = await db.auth.getSession();
     if (error) throw error;
-    if (!data.session) return; // форма входа уже в DOM
+    if (!data.session) return;
 
     currentUser = data.session.user;
     const { data: profile, error: profileError } = await db.from("profiles")
@@ -2375,10 +2654,9 @@ async function init() {
         currentClass = { id: savedClass.id, name: savedClass.name };
         try {
           await showMessenger();
-          return; // успешно вошли в мессенджер
+          return;
         } catch (err) {
           console.error("showMessenger error:", err);
-          // Не сбрасываем сессию — показываем сообщение, но оставляем попытку
           showMessage("Не удалось открыть мессенджер: " + readableError(err), "error");
           return;
         }
@@ -2386,7 +2664,6 @@ async function init() {
       localStorage.removeItem("vachat_class_id");
     }
 
-    // Сессия есть, но класс не выбран — показываем форму входа с подсказкой
     const existingCard = document.querySelector(".auth-card");
     if (existingCard && existingCard.parentElement !== app) app.append(existingCard);
     className.value = "";
@@ -2403,3 +2680,234 @@ async function init() {
 
 setMode("login");
 init().finally(() => finishSplash());
+
+/* =====================================================
+   NEW YEAR: интерактив (ёлка, салют, тосты)
+   ===================================================== */
+
+let newYearEnabled = localStorage.getItem("vachat_newyear_fx") !== "off";
+
+function isNewYearTheme() {
+  return document.documentElement.dataset.theme === "newyear";
+}
+
+/* --- Ёлка в углу --- */
+function ensureTree() {
+  if (!isNewYearTheme() || !newYearEnabled) {
+    document.querySelector(".va-tree")?.remove();
+    return;
+  }
+  const existing = document.querySelector(".va-tree");
+  if (existing) {
+    if (!document.body.contains(existing)) document.body.append(existing);
+    return;
+  }
+  if (document.querySelector(".va-tree")) return;
+  const tree = document.createElement("div");
+  tree.className = "va-tree";
+  tree.setAttribute("role", "button");
+  tree.setAttribute("aria-label", "Ёлка — нажми, чтобы запустить салют");
+  tree.innerHTML = `
+    <svg viewBox="0 0 120 160" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="treeLayer1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#22c55e"/>
+          <stop offset="1" stop-color="#15803d"/>
+        </linearGradient>
+        <linearGradient id="treeLayer2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#16a34a"/>
+          <stop offset="1" stop-color="#166534"/>
+        </linearGradient>
+        <linearGradient id="treeLayer3" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#15803d"/>
+          <stop offset="1" stop-color="#14532d"/>
+        </linearGradient>
+        <radialGradient id="treeSnow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stop-color="rgba(255,255,255,0.9)"/>
+          <stop offset="1" stop-color="rgba(255,255,255,0)"/>
+        </radialGradient>
+      </defs>
+
+      <!-- Тень -->
+      <ellipse cx="60" cy="156" rx="34" ry="6" fill="rgba(0,0,0,0.35)"/>
+
+      <!-- Ствол -->
+      <rect x="54" y="128" width="12" height="22" rx="3" fill="#78350f"/>
+      <rect x="56" y="128" width="4" height="22" fill="#92400e" opacity="0.7"/>
+
+      <!-- Нижний слой -->
+      <polygon points="60,80 10,138 110,138" fill="url(#treeLayer3)"/>
+      <!-- Средний слой -->
+      <polygon points="60,52 18,110 102,110" fill="url(#treeLayer2)"/>
+      <!-- Верхний слой -->
+      <polygon points="60,20 26,84 94,84" fill="url(#treeLayer1)"/>
+
+      <!-- Снег на ветках -->
+      <path d="M18 110 Q30 104 40 110 T60 110 T80 110 T102 110" stroke="rgba(255,255,255,0.65)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M26 84 Q36 78 46 84 T66 84 T94 84" stroke="rgba(255,255,255,0.55)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+
+      <!-- Звезда (позиция задаётся через абсолютные координаты, без transform) -->
+      <g class="tree-star">
+        <polygon points="60,4 64,14 74,14 66,20 69,30 60,24 51,30 54,20 46,14 56,14"
+                 fill="#fbbf24" stroke="#f59e0b" stroke-width="1"/>
+        <circle cx="60" cy="17" r="3" fill="#fff" opacity="0.85"/>
+      </g>
+
+      <!-- Игрушки и гирлянда -->
+      <circle class="tree-light" cx="40" cy="120" r="3.5" fill="#e11d48" color="#e11d48"/>
+      <circle class="tree-light" cx="80" cy="122" r="3.5" fill="#fbbf24" color="#fbbf24"/>
+      <circle class="tree-light" cx="54" cy="132" r="3" fill="#3b82f6" color="#3b82f6"/>
+      <circle class="tree-light" cx="66" cy="134" r="3" fill="#22c55e" color="#22c55e"/>
+      <circle class="tree-light" cx="34" cy="96" r="3" fill="#fbbf24" color="#fbbf24"/>
+      <circle class="tree-light" cx="86" cy="98" r="3" fill="#e11d48" color="#e11d48"/>
+      <circle class="tree-light" cx="60" cy="70" r="2.8" fill="#3b82f6" color="#3b82f6"/>
+      <circle class="tree-light" cx="46" cy="60" r="2.5" fill="#fbbf24" color="#fbbf24"/>
+      <circle class="tree-light" cx="74" cy="62" r="2.5" fill="#22c55e" color="#22c55e"/>
+      <circle class="tree-light" cx="60" cy="44" r="2.2" fill="#e11d48" color="#e11d48"/>
+
+      <!-- Подарки под ёлкой -->
+      <rect x="18" y="144" width="14" height="10" rx="2" fill="#e11d48"/>
+      <rect x="18" y="148" width="14" height="3" fill="#fbbf24"/>
+      <rect x="24" y="144" width="3" height="10" fill="#fbbf24"/>
+
+      <rect x="84" y="146" width="12" height="8" rx="2" fill="#3b82f6"/>
+      <rect x="84" y="149" width="12" height="2.5" fill="#fff"/>
+      <rect x="89" y="146" width="2.5" height="8" fill="#fff"/>
+
+      <rect x="36" y="148" width="10" height="7" rx="1.5" fill="#22c55e"/>
+      <rect x="36" y="151" width="10" height="2" fill="#fbbf24"/>
+      <rect x="40" y="148" width="2" height="7" fill="#fbbf24"/>
+    </svg>
+  `;
+  tree.addEventListener("click", () => {
+    launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 3);
+    showToast("🎄 С Новым годом!", "Счастья, здоровья и хороших оценок!");
+  });
+  document.body.append(tree);
+}
+
+/* --- Снег на земле --- */
+function ensureSnowGround() {
+  if (!isNewYearTheme() || !newYearEnabled) {
+    document.querySelector(".va-snow-ground")?.remove();
+    return;
+  }
+  if (document.querySelector(".va-snow-ground")) return;
+  const g = document.createElement("div");
+  g.className = "va-snow-ground";
+  document.body.append(g);
+}
+
+/* --- Салют --- */
+function launchFireworks(x, y, count = 1) {
+  if (!isNewYearTheme() || !newYearEnabled) return;
+  const colors = ["#fbbf24", "#e11d48", "#22c55e", "#3b82f6", "#f472b6", "#fff"];
+  for (let n = 0; n < count; n++) {
+    const cx = x + (Math.random() - 0.5) * 160;
+    const cy = y + (Math.random() - 0.5) * 160;
+    for (let i = 0; i < 18; i++) {
+      const p = document.createElement("div");
+      p.className = "va-firework";
+      const angle = (Math.PI * 2 * i) / 18 + Math.random() * 0.3;
+      const dist = 60 + Math.random() * 80;
+      p.style.left = cx + "px";
+      p.style.top = cy + "px";
+      p.style.background = colors[Math.floor(Math.random() * colors.length)];
+      p.style.boxShadow = "0 0 8px currentColor";
+      p.style.color = p.style.background;
+      p.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+      p.style.setProperty("--dy", Math.sin(angle) * dist + "px");
+      p.style.animationDelay = (n * 120) + "ms";
+      document.body.append(p);
+      setTimeout(() => p.remove(), 1200 + n * 120);
+    }
+  }
+}
+
+/* --- Тост --- */
+function showToast(title, text) {
+  const toast = document.createElement("div");
+  toast.className = "va-toast";
+  toast.innerHTML = `<span class="va-toast-emoji">🎉</span><div><div>${title}</div><div style="font-weight:400;font-size:13px;opacity:0.9">${text}</div></div>`;
+  document.body.append(toast);
+  requestAnimationFrame(() => toast.classList.add("show"));
+  setTimeout(() => {
+    toast.classList.remove("show");
+    setTimeout(() => toast.remove(), 300);
+  }, 3200);
+}
+
+/* --- Следим за сменой темы --- */
+const _themeObserver = new MutationObserver(() => {
+  ensureTree();
+  ensureSnowGround();
+});
+_themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* --- Кнопка "Новогоднее настроение" в настройках --- */
+/* (вызывается из openSettingsModal через window.attachNewYearButton) */
+window.attachNewYearButton = function (appearanceSection) {
+  if (!appearanceSection) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "settings-newyear-btn" + (newYearEnabled ? " is-on" : "");
+  btn.textContent = newYearEnabled ? "🎄 Новогоднее настроение включено" : "🎄 Включить новогоднее настроение";
+  btn.addEventListener("click", () => {
+    newYearEnabled = !newYearEnabled;
+    localStorage.setItem("vachat_newyear_fx", newYearEnabled ? "on" : "off");
+    btn.classList.toggle("is-on", newYearEnabled);
+    btn.textContent = newYearEnabled ? "🎄 Новогоднее настроение включено" : "🎄 Включить новогоднее настроение";
+    ensureTree();
+    ensureSnowGround();
+    if (newYearEnabled) {
+      showToast("Праздник включён!", "Салют, ёлка и снег ждут тебя ✨");
+      launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 2);
+    }
+  });
+  appearanceSection.append(btn);
+};
+
+/* --- Первичный запуск при старте --- */
+function initNewYearFX() {
+  // небольшая задержка, чтобы тема точно применилась
+  setTimeout(() => {
+    ensureTree();
+    ensureSnowGround();
+    if (isNewYearTheme() && newYearEnabled && !localStorage.getItem("vachat_ny_greeted")) {
+      localStorage.setItem("vachat_ny_greeted", "1");
+      showToast("С Новым годом!", "VA Chat поздравляет тебя 🎄");
+      launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 2);
+    }
+  }, 350);
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initNewYearFX, { once: true });
+} else {
+  initNewYearFX();
+}
+
+// также повторяем после полной загрузки всех ресурсов
+window.addEventListener("load", initNewYearFX, { once: true });
+
+/* --- Салют при отправке сообщения --- */
+window.celebrateMessage = function () {
+  if (!isNewYearTheme() || !newYearEnabled) return;
+  const r = document.querySelector(".composer")?.getBoundingClientRect();
+  if (!r) return;
+  launchFireworks(r.left + r.width / 2, r.top + 20, 1);
+};
+
+/* --- Салют при новом годе (31 дек 23:59 → 1 янв 00:00) --- */
+(function checkNewYearMoment() {
+  if (!isNewYearTheme() || !newYearEnabled) return;
+  const now = new Date();
+  const isNY = now.getMonth() === 0 && now.getDate() === 1;
+  if (isNY && !localStorage.getItem("vachat_ny_greeted")) {
+    localStorage.setItem("vachat_ny_greeted", "1");
+    setTimeout(() => {
+      showToast("🎉 С Новым годом!", "Пусть этот год будет лучше предыдущего!");
+      launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 5);
+    }, 800);
+  }
+})();
