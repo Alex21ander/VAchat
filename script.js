@@ -356,17 +356,61 @@ function avatarHue(name) {
 // ======================================
 
 function getSavedTheme() {
-  return localStorage.getItem("vachat_theme") === "dark" ? "dark" : "light";
+  const saved = localStorage.getItem("vachat_theme");
+  return saved === "dark" || saved === "newyear" ? saved : "light";
 }
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("vachat_theme", theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1220" : "#10b981");
+  if (meta) {
+    meta.setAttribute("content",
+      theme === "dark" ? "#0b1220" :
+      theme === "newyear" ? "#0f172a" : "#10b981");
+  }
+  syncSnow();
 }
 
 applyTheme(getSavedTheme());
+
+/* ---------- Снегопад для новогодней темы ---------- */
+let snowLayer = null;
+let snowTimer = null;
+
+function startSnow() {
+  if (snowLayer) return;
+  snowLayer = document.createElement("div");
+  snowLayer.className = "va-snow";
+  document.body.append(snowLayer);
+  const glyphs = ["❄", "❅", "❆", "✻", "✼"];
+  const createFlake = () => {
+    if (!snowLayer || document.hidden) return;
+    const flake = document.createElement("span");
+    flake.className = "va-snowflake";
+    flake.textContent = glyphs[Math.floor(Math.random() * glyphs.length)];
+    flake.style.left = Math.random() * 100 + "vw";
+    flake.style.fontSize = 8 + Math.random() * 14 + "px";
+    flake.style.opacity = 0.35 + Math.random() * 0.55;
+    flake.style.animationDuration = 6 + Math.random() * 8 + "s";
+    flake.style.animationDelay = Math.random() * 4 + "s";
+    flake.style.setProperty("--drift", (Math.random() * 120 - 60) + "px");
+    snowLayer.append(flake);
+    setTimeout(() => flake.remove(), 18000);
+  };
+  for (let i = 0; i < 30; i++) createFlake();
+  snowTimer = setInterval(createFlake, 450);
+}
+
+function stopSnow() {
+  if (snowTimer) { clearInterval(snowTimer); snowTimer = null; }
+  if (snowLayer) { snowLayer.remove(); snowLayer = null; }
+}
+
+function syncSnow() {
+  if (document.documentElement.dataset.theme === "newyear") startSnow();
+  else stopSnow();
+}
 
 // ======================================
 // МОДАЛЬНЫЕ
@@ -1127,28 +1171,52 @@ async function showMessenger() {
     // --- Внешний вид ---
     const appearanceSection = makeElement("section", "settings-section");
     appearanceSection.append(makeElement("h3", "settings-section-title", "Внешний вид"));
-    const themeRow = makeElement("div", "settings-row");
-    const themeLeft = makeElement("div", "settings-row-left");
-    const isDark = getSavedTheme() === "dark";
-    const themeIconWrap = makeElement("div", "settings-row-icon");
-    themeIconWrap.innerHTML = isDark ? ICONS.moon : ICONS.sun;
-    themeLeft.append(themeIconWrap, makeElement("div", "settings-row-text", isDark ? "Тёмная тема" : "Светлая тема"));
-    const themeToggle = makeElement("button", "settings-toggle" + (isDark ? " is-on" : ""));
-    themeToggle.type = "button";
-    themeToggle.setAttribute("role", "switch");
-    themeToggle.setAttribute("aria-checked", String(isDark));
-    themeToggle.innerHTML = '<span class="settings-toggle-knob"></span>';
-    themeToggle.addEventListener("click", () => {
-      const next = getSavedTheme() === "dark" ? "light" : "dark";
-      applyTheme(next);
-      const nowDark = next === "dark";
-      themeToggle.classList.toggle("is-on", nowDark);
-      themeToggle.setAttribute("aria-checked", String(nowDark));
-      themeLeft.querySelector(".settings-row-text").textContent = nowDark ? "Тёмная тема" : "Светлая тема";
-      themeIconWrap.innerHTML = nowDark ? ICONS.moon : ICONS.sun;
+
+    const themeOptions = [
+      { key: "light", label: "Светлая тема", icon: ICONS.sun },
+      { key: "dark", label: "Тёмная тема", icon: ICONS.moon },
+      { key: "newyear", label: "Новогодняя тема", icon: "🎄" }
+    ];
+
+    const themeGrid = makeElement("div", "settings-theme-grid");
+    themeGrid.style.display = "grid";
+    themeGrid.style.gridTemplateColumns = "repeat(3, 1fr)";
+    themeGrid.style.gap = "10px";
+
+    themeOptions.forEach(opt => {
+      const current = getSavedTheme() === opt.key;
+      const btn = makeElement("button", "settings-theme-option" + (current ? " active" : ""));
+      btn.type = "button";
+      btn.style.display = "flex";
+      btn.style.flexDirection = "column";
+      btn.style.alignItems = "center";
+      btn.style.gap = "6px";
+      btn.style.padding = "12px 6px";
+      btn.style.borderRadius = "14px";
+      btn.style.border = "2px solid " + (current ? "var(--primary-strong)" : "var(--border)");
+      btn.style.background = current ? "var(--primary-soft)" : "var(--surface-2)";
+      btn.style.cursor = "pointer";
+      btn.style.font = "inherit";
+      btn.style.color = "var(--text)";
+      btn.innerHTML = `<span style="font-size:20px;line-height:1">${typeof opt.icon === "string" ? opt.icon : ""}</span>`;
+      if (typeof opt.icon !== "string") btn.firstElementChild.append(opt.icon);
+      btn.append(makeElement("span", "settings-theme-label", opt.label));
+      btn.addEventListener("click", () => {
+        applyTheme(opt.key);
+        themeGrid.querySelectorAll(".settings-theme-option").forEach(b => {
+          b.classList.remove("active");
+          b.style.border = "2px solid var(--border)";
+          b.style.background = "var(--surface-2)";
+        });
+        btn.classList.add("active");
+        btn.style.border = "2px solid var(--primary-strong)";
+        btn.style.background = "var(--primary-soft)";
+        status.textContent = "Тема: " + opt.label;
+      });
+      themeGrid.append(btn);
     });
-    themeRow.append(themeLeft, themeToggle);
-    appearanceSection.append(themeRow);
+
+    appearanceSection.append(themeGrid);
 
     // --- Логотип ---
     const logoSection = makeElement("section", "settings-section");
@@ -1159,6 +1227,7 @@ async function showMessenger() {
       const btn = makeElement("button", "settings-logo-option" + (currentKey === key ? " active" : ""));
       btn.type = "button";
       btn.innerHTML = LOGO_OPTIONS[key];
+      btn.querySelectorAll("svg path").forEach(p => p.setAttribute("fill", "#fff"));
       btn.setAttribute("aria-label", "Логотип " + key);
       btn.addEventListener("click", () => {
         localStorage.setItem("vachat_logo_key", key);
