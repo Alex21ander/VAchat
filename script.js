@@ -369,7 +369,8 @@ function applyTheme(theme) {
       theme === "dark" ? "#0b1220" :
       theme === "newyear" ? "#0f172a" : "#10b981");
   }
-  syncSnow();
+  if (document.body) syncSnow();
+  else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
 }
 
 applyTheme(getSavedTheme());
@@ -379,7 +380,7 @@ let snowLayer = null;
 let snowTimer = null;
 
 function startSnow() {
-  if (snowLayer) return;
+  if (snowLayer || !document.body) return;
   snowLayer = document.createElement("div");
   snowLayer.className = "va-snow";
   document.body.append(snowLayer);
@@ -408,8 +409,13 @@ function stopSnow() {
 }
 
 function syncSnow() {
-  if (document.documentElement.dataset.theme === "newyear") startSnow();
-  else stopSnow();
+  try {
+    if (!document.body) return;
+    if (document.documentElement.dataset.theme === "newyear") startSnow();
+    else stopSnow();
+  } catch (err) {
+    console.warn("Snow error:", err);
+  }
 }
 
 // ======================================
@@ -2195,8 +2201,21 @@ async function showMessenger() {
     }
   });
 
-  await Promise.all([loadClassmates(), loadCustomChats(), loadPresence()]);
-  await refreshSidebar();
+  const results = await Promise.allSettled([
+    loadClassmates(),
+    loadCustomChats(),
+    loadPresence()
+  ]);
+  const failed = results.filter(r => r.status === "rejected");
+  if (failed.length) {
+    console.warn("Some initial loads failed:", failed);
+    status.textContent = "Часть данных не загрузилась, но чат работает.";
+  }
+  try {
+    await refreshSidebar();
+  } catch (err) {
+    console.warn("Sidebar error:", err);
+  }
 
   if (window.matchMedia("(max-width: 760px)").matches) {
     layout.classList.remove("mobile-chat-open");
@@ -2336,12 +2355,14 @@ async function init() {
   try {
     const { data, error } = await db.auth.getSession();
     if (error) throw error;
-    if (!data.session) return;
+    if (!data.session) return; // форма входа уже в DOM
+
     currentUser = data.session.user;
     const { data: profile, error: profileError } = await db.from("profiles")
       .select("id, username, role, avatar_path").eq("id", currentUser.id).single();
     if (profileError) throw profileError;
     currentProfile = profile;
+
     const savedClassId = localStorage.getItem("vachat_class_id");
     if (savedClassId) {
       const { data: membership, error: mErr } = await db.from("class_members")
@@ -2352,18 +2373,30 @@ async function init() {
           .select("id, name").eq("id", savedClassId).single();
         if (cErr) throw cErr;
         currentClass = { id: savedClass.id, name: savedClass.name };
-        await showMessenger();
-        return;
+        try {
+          await showMessenger();
+          return; // успешно вошли в мессенджер
+        } catch (err) {
+          console.error("showMessenger error:", err);
+          // Не сбрасываем сессию — показываем сообщение, но оставляем попытку
+          showMessage("Не удалось открыть мессенджер: " + readableError(err), "error");
+          return;
+        }
       }
       localStorage.removeItem("vachat_class_id");
     }
+
+    // Сессия есть, но класс не выбран — показываем форму входа с подсказкой
     const existingCard = document.querySelector(".auth-card");
     if (existingCard && existingCard.parentElement !== app) app.append(existingCard);
-    className.value = ""; classPassword.value = "";
-    username.value = profile.username; role.value = profile.role;
+    className.value = "";
+    classPassword.value = "";
+    username.value = profile.username;
+    role.value = profile.role;
     setMode("login");
     showMessage("Ты уже вошёл в аккаунт. Введи класс и пароль.", "success");
   } catch (error) {
+    console.error("init error:", error);
     showMessage(readableError(error), "error");
   }
 }
