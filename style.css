@@ -2498,3 +2498,41 @@ h1 {
   0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
   100% { transform: translate(-50%, -50%) scale(50); opacity: 0; }
 }
+
+/* Сворачиваемая панель отметок присутствия */
+.presence-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+}
+.presence-panel-header .sidebar-caption { margin: 0; }
+.presence-collapse-toggle {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--primary-strong);
+  font-size: 11px;
+  font-weight: 800;
+  transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
+}
+.presence-collapse-toggle:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.presence-collapse-toggle:active { transform: scale(.96); }
+.presence-panel-content { overflow: hidden; max-height: 60dvh; opacity: 1; }
+.presence-panel.is-collapsed {
+  max-height: none;
+  padding-top: 8px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+.presence-panel.is-collapsed .presence-panel-content { display: none; }
+@media (max-width: 760px) {
+  .presence-panel-header { min-height: 32px; }
+  .presence-collapse-toggle { min-height: 32px; padding: 6px 12px; font-size: 11px; }
+}

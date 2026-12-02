@@ -1040,6 +1040,7 @@ async function showMessenger() {
   let customChats = [];
   let presenceRows = [];
   let presencePanel = null;
+  let presenceCollapsed = localStorage.getItem("vachat_presence_collapsed") === "1";
 
   // --------------------------------------
   // ПРЕВЬЮ ВЛОЖЕНИЯ
@@ -1318,10 +1319,33 @@ async function showMessenger() {
   function renderPresencePanel() {
     if (!presencePanel) return;
     presencePanel.replaceChildren();
-    presencePanel.append(makeElement("p", "sidebar-caption", "Присутствие в школе"));
+    presencePanel.classList.toggle("is-collapsed", presenceCollapsed);
+
+    const header = makeElement("div", "presence-panel-header");
+    const title = makeElement("p", "sidebar-caption", "Присутствие в школе");
+    const toggle = makeButton(
+      presenceCollapsed ? "Показать ︿" : "Свернуть ﹀",
+      "presence-collapse-toggle",
+      () => {
+        presenceCollapsed = !presenceCollapsed;
+        localStorage.setItem("vachat_presence_collapsed", presenceCollapsed ? "1" : "0");
+        renderPresencePanel();
+      }
+    );
+    toggle.setAttribute("aria-expanded", String(!presenceCollapsed));
+    toggle.setAttribute("aria-label", presenceCollapsed ? "Развернуть панель отметки в школе" : "Свернуть панель отметки в школе");
+    header.append(title, toggle);
+    presencePanel.append(header);
+
+    const content = makeElement("div", "presence-panel-content");
+    if (presenceCollapsed) {
+      presencePanel.append(content);
+      return;
+    }
+
     const ownRow = presenceRows.find(row => row.user_id === currentUser.id);
     const ownPresent = isPresentToday(ownRow);
-    presencePanel.append(makeElement("div",
+    content.append(makeElement("div",
       "presence-own-status" + (ownPresent ? " is-present" : ""),
       ownPresent ? "● Сейчас ты в школе" : "● Сейчас ты не в школе"));
 
@@ -1339,7 +1363,7 @@ async function showMessenger() {
       finally { absentButton.disabled = false; }
     });
     controls.append(arriveButton, absentButton);
-    presencePanel.append(controls);
+    content.append(controls);
 
     const list = makeElement("div", "presence-list");
     for (const person of classmates) {
@@ -1355,7 +1379,8 @@ async function showMessenger() {
       list.append(item);
     }
     if (!classmates.length) list.append(makeElement("p", "presence-empty", "Пока нет других участников класса."));
-    presencePanel.append(list);
+    content.append(list);
+    presencePanel.append(content);
   }
 
   async function openCreateCallModal(student) {
