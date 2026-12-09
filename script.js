@@ -366,15 +366,18 @@ function avatarHue(name) {
 // ======================================
 
 const RETRO_KEY = "vachat_retro_unlocked";
+const CHAOS_KEY = "vachat_chaos_unlocked";
+function isChaosUnlocked() { try { return localStorage.getItem(CHAOS_KEY) === "1"; } catch { return false; } }
 function isRetroUnlocked() {
   try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; }
 }
 function getSavedTheme() {
   const saved = localStorage.getItem("vachat_theme");
   if (saved === "retro" && isRetroUnlocked()) return "retro";
+  if (saved === "chaos" && isChaosUnlocked()) return "chaos";
+  if (saved === "hack" && isHackUnlocked()) return "hack";
   return saved === "dark" || saved === "newyear" ? saved : "light";
 }
-
 let snowLayer = null;
 let snowTimer = null;
 
@@ -425,7 +428,8 @@ function applyTheme(theme) {
     meta.setAttribute("content",
       theme === "dark" ? "#0b1220" :
       theme === "newyear" ? "#0f172a" :
-      theme === "retro" ? "#3b2a20" : "#10b981");
+      theme === "retro" ? "#3b2a20" : theme === "chaos" ? "#24104a" : "#10b981");
+      theme === "hack" ? "#001a0d" :
   }
   if (document.body) syncSnow();
   else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
@@ -626,6 +630,34 @@ function startBossFight() {
   later(() => { hint.classList.add("fade"); }, 6500);
 }
 
+// ======================================
+// БОСС «A» — мини-игра «ПАМЯТЬ АДМИНА»
+// Комбинация: ← ← ↓ ↑ →
+// ======================================
+const BOSS_A_COMBO = ["ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowRight"];
+let bossAActive = false;
+function startBossAFight() {
+  if (bossActive || bossAActive) return;
+  bossAActive = true;
+  const overlay = document.createElement("div"); overlay.className = "va-a-overlay";
+  const panel = document.createElement("section"); panel.className = "va-a-panel";
+  const title = document.createElement("h2"); title.textContent = "БОСС A — ХРАНИТЕЛЬ ПАРОЛЕЙ";
+  const intro = document.createElement("p"); intro.textContent = "Повтори последовательность кнопок. 3 раунда — и тема А-ХАОС твоя.";
+  const status = document.createElement("p"); status.className = "va-a-status"; status.textContent = "Раунд 1 из 3 · Запоминай!";
+  const sequence = document.createElement("div"); sequence.className = "va-a-sequence";
+  const grid = document.createElement("div"); grid.className = "va-a-grid";
+  const keys = ["↑", "←", "↓", "→"]; let round=-1, expected=[], input=[], locked=true, closed=false, timers=[];
+  const later=(fn,ms)=>{const t=setTimeout(fn,ms);timers.push(t);return t;};
+  const buttons=keys.map((k,i)=>{const b=document.createElement("button");b.type="button";b.textContent=k;b.addEventListener("click",()=>press(i));grid.append(b);return b;});
+  function cleanup(){closed=true;timers.forEach(clearTimeout);document.removeEventListener("keydown",onKey,true);bossAActive=false;}
+  function close(){cleanup();overlay.remove();}
+  function finish(){status.textContent="ПОБЕДА! А теперь попробуй объяснить учителю, что такое А-ХАОС 🤡";sequence.textContent="🤡✨🎉";grid.replaceChildren();const reward=document.createElement("button");reward.className="va-a-reward";reward.textContent="Включить тему А-ХАОС";reward.onclick=()=>{try{localStorage.setItem(CHAOS_KEY,"1");}catch{} applyTheme("chaos"); close(); showToast("Тема А-ХАОС открыта","Настройки → Внешний вид");};const done=document.createElement("button");done.className="va-a-reward secondary";done.textContent="Позже";done.onclick=close;panel.append(reward,done);}
+  function nextRound(){round++;if(round>=3){finish();return;}input=[];expected=Array.from({length:round+3},()=>Math.floor(Math.random()*4));status.textContent=`Раунд ${round+1} из 3 · Запоминай ${expected.length} стрелки`;sequence.textContent="";locked=true;expected.forEach((v,i)=>later(()=>{sequence.textContent=keys[v];buttons[v].classList.add("flash");later(()=>buttons[v].classList.remove("flash"),300);},650+i*650));later(()=>{locked=false;sequence.textContent="ТВОЯ ОЧЕРЕДЬ!";},650+expected.length*650);}
+  function press(i){if(locked||closed)return;input.push(i);sequence.textContent=input.map(x=>keys[x]).join(" ");if(input[input.length-1]!==expected[input.length-1]){locked=true;status.textContent="ОЙ. Память как у золотой рыбки. Повторим раунд!";later(()=>{round=Math.max(-1,round-1);nextRound();},900);return;}if(input.length===expected.length){locked=true;status.textContent="Верно! Сервер не упал.";later(nextRound,700);}}
+  function onKey(e){const map={ArrowUp:0,ArrowLeft:1,ArrowDown:2,ArrowRight:3};if(e.key==="Escape"){close();return;}if(map[e.key]!==undefined){e.preventDefault();press(map[e.key]);}}
+  const exit=document.createElement("button");exit.className="va-a-exit";exit.textContent="Сбежать";exit.onclick=close;panel.append(title,intro,status,sequence,grid,exit);overlay.append(panel);document.body.append(overlay);document.addEventListener("keydown",onKey,true);nextRound();
+}
+
 (function initBossCombo() {
   let step = 0, resetTimer = null;
   const push = key => {
@@ -642,6 +674,208 @@ function startBossFight() {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (e.key.startsWith("Arrow")) push(e.key);
   });
+
+  (function initBossACombo() {
+    let step = 0, reset = null;
+    document.addEventListener("keydown", e => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive) return;
+      const t=e.target; if(t && (t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable)) return;
+      if(!e.key.startsWith("Arrow")) return; clearTimeout(reset);
+      step = e.key===BOSS_A_COMBO[step] ? step+1 : (e.key===BOSS_A_COMBO[0] ? 1 : 0);
+      if(step===BOSS_A_COMBO.length){step=0;startBossAFight();return;}
+      if(step) reset=setTimeout(()=>step=0,2800);
+    });
+  })();
+
+  // ======================================
+// БОСС «VA» — мини-игра «Взлом школы»
+// Комбинация: ↑ ← ↓ → ↓
+// Награда: тема «Хакерская» (hack)
+// ======================================
+const BOSS_VA_COMBO = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "ArrowDown"];
+const HACK_KEY = "vachat_hack_unlocked";
+let bossVAActive = false;
+
+function isHackUnlocked() { try { return localStorage.getItem(HACK_KEY) === "1"; } catch { return false; } }
+
+function startBossVAFight() {
+  if (bossActive || bossAActive || bossVAActive) return;
+  bossVAActive = true;
+
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const overlay = el("div", "va-va-overlay");
+  const scan = el("div", "va-va-scanlines");
+  const hud = el("div", "va-va-hud");
+  const title = el("div", "va-va-title", "БОСС: VA");
+  const timerEl = el("div", "va-va-timer", "45.0с");
+  const progress = el("div", "va-va-progress");
+  const progressFill = el("div", "va-va-progress-fill");
+  progress.append(progressFill);
+  const fleeBtn = el("button", "va-va-flee", "Сбежать");
+  fleeBtn.type = "button";
+  hud.append(title, progress, timerEl, fleeBtn);
+
+  const arena = el("div", "va-va-arena");
+  const warning = el("div", "va-va-warning", "⚠ СИСТЕМА ВЗЛОМАНА ⚠");
+  const terminal = el("div", "va-va-terminal");
+  const terminalOut = el("pre", "va-va-terminal-out", "> VA CORE v2.1\n> Инициализация...\n");
+  const seqRow = el("div", "va-va-seq");
+  const codeRow = el("div", "va-va-code");
+  const hint = el("div", "va-va-hint", "Собери последовательность из 5 стрелок. Кнопки ниже или клавиатура.");
+  terminal.append(terminalOut, hint, seqRow, codeRow);
+  arena.append(warning, terminal);
+  overlay.append(scan, hud, arena);
+  document.body.append(overlay);
+
+  const KEYS = ["↑", "←", "↓", "→"];
+  const KEYMAP = { ArrowUp: 0, ArrowLeft: 1, ArrowDown: 2, ArrowRight: 3 };
+  let expected = [], input = [], finished = false, playing = false;
+  let tickTimer = null, endAt = 0;
+  const timeouts = [];
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); timeouts.push(t); return t; };
+
+  const buttons = KEYS.map((k, i) => {
+    const b = el("button", "va-va-btn", k);
+    b.type = "button";
+    b.addEventListener("pointerdown", e => { e.preventDefault(); press(i); });
+    seqRow.append(b);
+    return b;
+  });
+
+  function cleanup() {
+    clearInterval(tickTimer);
+    timeouts.forEach(clearTimeout);
+    document.removeEventListener("keydown", onKey, true);
+    bossVAActive = false;
+  }
+  function close() {
+    cleanup();
+    overlay.classList.add("hide");
+    setTimeout(() => overlay.remove(), 400);
+  }
+  function onKey(e) {
+    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+    if (!playing || finished) return;
+    if (KEYMAP[e.key] !== undefined) { e.preventDefault(); press(KEYMAP[e.key]); }
+  }
+  document.addEventListener("keydown", onKey, true);
+  fleeBtn.addEventListener("click", close);
+
+  function floatCode(code) {
+    const pill = el("span", "va-va-code-pill", code);
+    codeRow.append(pill);
+    setTimeout(() => pill.classList.add("show"), 20);
+  }
+
+  function generateCode() {
+    expected = Array.from({ length: 5 }, () => Math.floor(Math.random() * 4));
+    input = [];
+    terminalOut.textContent += "\n> Новый код сгенерирован.\n> Повтори: " + expected.map(i => KEYS[i]).join(" ") + "\n";
+    terminal.scrollTop = terminal.scrollHeight;
+    buttons.forEach(b => b.classList.remove("active"));
+  }
+
+  function press(i) {
+    if (!playing || finished) return;
+    input.push(i);
+    buttons[i].classList.add("flash");
+    setTimeout(() => buttons[i].classList.remove("flash"), 220);
+    if (input[input.length - 1] !== expected[input.length - 1]) {
+      input = [];
+      terminalOut.textContent += "> ✗ Ошибка доступа. Код сброшен.\n";
+      terminal.scrollTop = terminal.scrollHeight;
+      if (navigator.vibrate) navigator.vibrate([30, 30, 30]);
+      return;
+    }
+    if (input.length === expected.length) {
+      const pct = Math.min(100, parseFloat(progressFill.style.width || "0") + 34);
+      progressFill.style.width = pct + "%";
+      terminalOut.textContent += "> ✓ Фрагмент ключа принят (" + pct.toFixed(0) + "%)\n";
+      terminal.scrollTop = terminal.scrollHeight;
+      floatCode("#" + Math.random().toString(16).slice(2, 6).toUpperCase());
+      if (navigator.vibrate) navigator.vibrate(20);
+      if (pct >= 100) return finish(true);
+      generateCode();
+    }
+  }
+
+  function finish(win) {
+    if (finished) return;
+    finished = true; playing = false;
+    clearInterval(tickTimer);
+    if (win) {
+      try { localStorage.setItem(HACK_KEY, "1"); } catch {}
+      applyTheme("hack");
+      terminalOut.textContent += "\n> ROOT ACCESS GRANTED\n> Тема «Хакерская» разблокирована.\n";
+      const panel = el("div", "va-va-result win");
+      panel.append(el("div", "va-va-result-title", "ДОСТУП ПОЛУЧЕН"));
+      panel.append(el("div", "va-va-result-text", "Ты сломал защиту VA и открыл тему «Хакерская» 💻. Она уже включена и есть в настройках."));
+      const ok = el("button", "va-va-btn-big", "Войти в систему");
+      ok.type = "button"; ok.addEventListener("click", close);
+      panel.append(ok);
+      arena.append(panel);
+      ok.focus();
+    } else {
+      const panel = el("div", "va-va-result lose");
+      panel.append(el("div", "va-va-result-title", "ДОСТУП ЗАПРЕЩЁН"));
+      panel.append(el("div", "va-va-result-text", "VA заблокировал тебя. Попробуй ещё раз — код каждый раз новый."));
+      const again = el("button", "va-va-btn-big", "Ещё раз");
+      again.type = "button"; again.addEventListener("click", () => { close(); setTimeout(startBossVAFight, 450); });
+      const ok = el("button", "va-va-btn-big ghost", "Закрыть");
+      ok.type = "button"; ok.addEventListener("click", close);
+      panel.append(again, ok);
+      arena.append(panel);
+    }
+  }
+
+  later(() => { warning.classList.add("out"); }, 1700);
+  later(() => {
+    playing = true;
+    endAt = Date.now() + 45000;
+    generateCode();
+    tickTimer = setInterval(() => {
+      const left = Math.max(0, endAt - Date.now());
+      timerEl.textContent = (left / 1000).toFixed(1) + "с";
+      timerEl.classList.toggle("low", left < 8000);
+      if (left <= 0) finish(false);
+    }, 100);
+  }, 2200);
+}
+
+// Регистрация комбо VA
+(function initBossVACombo() {
+  let step = 0, reset = null;
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive || bossVAActive) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (!e.key.startsWith("Arrow")) return;
+    clearTimeout(reset);
+    step = e.key === BOSS_VA_COMBO[step] ? step + 1 : (e.key === BOSS_VA_COMBO[0] ? 1 : 0);
+    if (step === BOSS_VA_COMBO.length) { step = 0; startBossVAFight(); return; }
+    if (step) reset = setTimeout(() => { step = 0; }, 2800);
+  });
+  // свайпы: ↑ ← ↓ → ↓ — на телефоне
+  let sx = 0, sy = 0, swiped = "";
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; swiped = "";
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (bossActive || bossAActive || bossVAActive) return;
+    const t = e.changedTouches[0]; if (!t) return;
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
+    let k = "";
+    if (Math.abs(dy) > Math.abs(dx) * 1.5) k = dy < 0 ? "ArrowUp" : "ArrowDown";
+    else if (Math.abs(dx) > Math.abs(dy) * 1.5) k = dx > 0 ? "ArrowRight" : "ArrowLeft";
+    if (!k) return;
+    clearTimeout(reset);
+    step = k === BOSS_VA_COMBO[step] ? step + 1 : (k === BOSS_VA_COMBO[0] ? 1 : 0);
+    if (step === BOSS_VA_COMBO.length) { step = 0; startBossVAFight(); return; }
+    if (step) reset = setTimeout(() => { step = 0; }, 2800);
+  }, { passive: true });
+})();
 
   // свайпы на телефоне
   let sx = 0, sy = 0;
@@ -771,7 +1005,8 @@ async function uploadChatMedia(file, folder) {
   let originalName = (file.name || `file.${ext}`).normalize("NFKC");
   if (!/\.[a-z0-9]{1,10}$/i.test(originalName)) originalName += `.${ext}`;
   const safeName = originalName.replace(/[^\p{L}\p{N}._() -]/gu, "_").replace(/\s+/g, "_").slice(0, 90);
-  const contentType = isAudio ? "application/octet-stream" : (file.type || "application/octet-stream");
+  // Для голосовых сохраняем настоящий MIME-тип: иначе Storage может отклонить файл.
+  const contentType = file.type || (isAudio ? "audio/webm" : "application/octet-stream");
   const prefix = isAudio ? "audio-" : "";
   const path = `${folder}/${prefix}${crypto.randomUUID()}_${safeName}`;
   const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType });
@@ -781,7 +1016,7 @@ async function uploadChatMedia(file, folder) {
 
 function isAudioMedia(path) {
   const name = (path || "").split("/").pop() || "";
-  return /^audio-.*\.(webm|ogg|mp3|m4a|wav)$/i.test(name) || /\.(ogg|mp3|m4a|wav)$/i.test(name);
+  return /^audio-.*\.(webm|ogg|mp3|m4a|wav|aac)$/i.test(name) || /\.(ogg|mp3|m4a|wav|aac)$/i.test(name);
 }
 function isVideoMedia(path) {
   return /\.(mp4|webm|mov|m4v|ogv)$/i.test(path || "") && !isAudioMedia(path);
@@ -1459,7 +1694,8 @@ async function showMessenger() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const audioTypes = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"];
+      const mime = audioTypes.find(type => MediaRecorder.isTypeSupported(type)) || "";
       mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       recChunks = [];
       mediaRecorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
@@ -1467,10 +1703,10 @@ async function showMessenger() {
         clearInterval(recTimer);
         voiceBtn.classList.remove("recording");
         stream.getTracks().forEach(t => t.stop());
-        const type = mediaRecorder.mimeType || "audio/webm";
+        const type = (mediaRecorder.mimeType || recChunks[0]?.type || "audio/webm").split(";")[0].toLowerCase();
         const blob = new Blob(recChunks, { type });
-        if (blob.size < 500) return;
-        const ext = type.includes("ogg") ? "ogg" : "webm";
+        if (blob.size < 500) { status.textContent = "Запись слишком короткая — попробуй ещё раз."; return; }
+        const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
         const file = new File([blob], `voice-${Date.now()}.${ext}`, { type });
         selectedFiles = [file];
         showAttachmentPreview(selectedFiles);
@@ -1579,6 +1815,8 @@ async function showMessenger() {
       { key: "newyear", label: "Новогодняя", sticker: "🎄" }
     ];
     if (isRetroUnlocked()) themeOptions.push({ key: "retro", label: "Ретро", sticker: "📼" });
+    if (isChaosUnlocked()) themeOptions.push({ key: "chaos", label: "А-ХАОС", sticker: "🤡" });
+    if (isHackUnlocked()) themeOptions.push({ key: "hack", label: "Хакерская", sticker: "💻" });
     const themeGrid = makeElement("div", "settings-theme-grid");
     themeGrid.style.display = "grid";
     themeGrid.style.gridTemplateColumns = "repeat(auto-fit, minmax(84px, 1fr))";
@@ -1690,6 +1928,48 @@ async function showMessenger() {
     });
     notifRow.append(notifLeft, notifToggle);
     notifSection.append(notifRow);
+
+    // Администрирование доступно только пользователям из защищённой таблицы admins.
+    try {
+      const { data: adminFlag, error: adminCheckError } = await db.rpc("vachat_is_admin");
+      if (!adminCheckError && adminFlag === true) {
+        const adminSection = makeElement("section", "settings-section");
+        adminSection.append(makeElement("h3", "settings-section-title", "Панель администратора"));
+        const adminHint = makeElement("p", "settings-about-text", "Назначай администраторов по имени пользователя. Снять права можно в любой момент.");
+        const adminInput = makeElement("input", "field-input");
+        adminInput.type = "text"; adminInput.placeholder = "Логин пользователя"; adminInput.maxLength = 24;
+        adminInput.autocomplete = "off";
+        const adminActions = makeElement("div", "settings-admin-actions");
+        const grantBtn = makeButton("Назначить админом", "submit-btn", async () => {
+          const name = adminInput.value.trim(); if (!name) { adminHint.textContent = "Введи логин."; return; }
+          grantBtn.disabled = true;
+          try { const { error } = await db.rpc("vachat_set_admin", { p_username: name, p_enabled: true }); if (error) throw error; adminInput.value=""; adminHint.textContent = `Права администратора выданы: ${name}`; await renderAdmins(); }
+          catch(err) { adminHint.textContent = "Не удалось выдать права: " + readableError(err); }
+          finally { grantBtn.disabled=false; }
+        });
+        const adminList = makeElement("div", "settings-admin-list");
+        async function renderAdmins() {
+          adminList.replaceChildren(makeElement("p", "settings-about-text", "Загрузка списка…"));
+          const { data, error } = await db.rpc("vachat_list_admins");
+          if (error) { adminList.replaceChildren(makeElement("p", "settings-about-text", "Ошибка загрузки: " + readableError(error))); return; }
+          adminList.replaceChildren();
+          (data || []).forEach(admin => {
+            const row = makeElement("div", "settings-row");
+            row.append(makeElement("strong", "settings-admin-name", admin.username));
+            const remove = makeButton("Снять", "secondary-btn", async () => {
+              remove.disabled=true;
+              const { error: revokeError } = await db.rpc("vachat_set_admin", { p_username: admin.username, p_enabled: false });
+              if (revokeError) { adminHint.textContent = "Ошибка: " + readableError(revokeError); remove.disabled=false; return; }
+              await renderAdmins();
+            });
+            row.append(remove); adminList.append(row);
+          });
+          if (!(data || []).length) adminList.append(makeElement("p", "settings-about-text", "Администраторов пока нет."));
+        }
+        adminActions.append(grantBtn); adminSection.append(adminHint, adminInput, adminActions, adminList);
+        content.append(adminSection); await renderAdmins();
+      }
+    } catch (adminUiError) { console.warn("Admin panel unavailable:", adminUiError); }
 
     const aboutSection = makeElement("section", "settings-section");
     aboutSection.append(makeElement("h3", "settings-section-title", "О приложении"));
@@ -3576,4 +3856,64 @@ window.celebrateMessage = function () {
       launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 5);
     }, 800);
   }
+})();
+
+// Интерактивные эффекты эксклюзивной темы «А-ХАОС».
+(function initChaosThemeInteractions() {
+  let root = null;
+  let rainTimer = null;
+  const emojis = ["🤡", "✨", "💥", "🌀", "🦆", "🍕", "👾", "💜", "⚡"];
+  function burst(x, y, amount = 9) {
+    for (let i = 0; i < amount; i++) {
+      const bit = document.createElement("span");
+      bit.className = "chaos-burst-bit";
+      bit.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+      bit.style.left = `${x}px`; bit.style.top = `${y}px`;
+      bit.style.setProperty("--dx", `${(Math.random() - .5) * 190}px`);
+      bit.style.setProperty("--dy", `${(Math.random() - .5) * 170}px`);
+      document.body.append(bit);
+      setTimeout(() => bit.remove(), 1050);
+    }
+  }
+  function stopRain() { if (rainTimer) clearInterval(rainTimer); rainTimer = null; }
+  function startRain() {
+    stopRain();
+    rainTimer = setInterval(() => {
+      if (document.documentElement.dataset.theme !== "chaos") return stopRain();
+      const x = 10 + Math.random() * (innerWidth - 20);
+      const bit = document.createElement("span");
+      bit.className = "chaos-rain-bit";
+      bit.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+      bit.style.left = `${x}px`; bit.style.top = "-35px";
+      document.body.append(bit); setTimeout(() => bit.remove(), 4200);
+    }, 420);
+  }
+  function remove() { stopRain(); root?.remove(); root = null; }
+  function mount() {
+    if (root || document.documentElement.dataset.theme !== "chaos") return;
+    root = document.createElement("div"); root.className = "chaos-toy";
+    const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "chaos-toy-toggle";
+    toggle.textContent = "🎲"; toggle.title = "Пульт А-ХАОС"; toggle.setAttribute("aria-label", "Открыть пульт А-ХАОС");
+    const menu = document.createElement("div"); menu.className = "chaos-toy-menu"; menu.hidden = true;
+    const heading = document.createElement("b"); heading.textContent = "ПУЛЬТ А-ХАОС 🤡"; menu.append(heading);
+    const actions = [
+      ["✨ Взрыв конфетти", () => burst(innerWidth / 2, innerHeight / 2, 28)],
+      ["🌧️ Дождь из эмодзи: вкл/выкл", () => { if (rainTimer) stopRain(); else startRain(); }],
+      ["🌀 Встряхнуть чат", () => { document.querySelectorAll(".chat-message").forEach((m, i) => { m.classList.remove("chaos-shake"); void m.offsetWidth; m.classList.add("chaos-shake"); setTimeout(() => m.classList.remove("chaos-shake"), 750 + i * 12); }); }],
+      ["🎭 Случайная эмоция", () => { const e = document.createElement("div"); e.className = "chaos-big-emoji"; e.textContent = emojis[Math.floor(Math.random()*emojis.length)]; document.body.append(e); setTimeout(()=>e.remove(),1300); }]
+    ];
+    actions.forEach(([label, fn]) => { const b=document.createElement("button"); b.type="button"; b.textContent=label; b.addEventListener("click",fn); menu.append(b); });
+    toggle.addEventListener("click", () => { menu.hidden = !menu.hidden; toggle.classList.toggle("active", !menu.hidden); });
+    root.append(toggle, menu); document.body.append(root);
+  }
+  document.addEventListener("click", e => {
+    if (document.documentElement.dataset.theme !== "chaos") return;
+    if (e.target.closest(".chaos-toy")) return;
+    const msg = e.target.closest(".chat-message");
+    if (msg) { burst(e.clientX, e.clientY, 5); msg.classList.remove("chaos-shake"); void msg.offsetWidth; msg.classList.add("chaos-shake"); setTimeout(()=>msg.classList.remove("chaos-shake"),750); return; }
+    if (e.target.closest(".chat-messages")) burst(e.clientX, e.clientY, 7);
+  });
+  const observer = new MutationObserver(() => { if (document.documentElement.dataset.theme === "chaos") mount(); else remove(); });
+  observer.observe(document.documentElement, { attributes:true, attributeFilter:["data-theme"] });
+  if (document.documentElement.dataset.theme === "chaos") mount();
 })();
