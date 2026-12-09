@@ -6,6 +6,12 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 const $ = id => document.getElementById(id);
+
+// Утилиты
+function debounce(fn, ms = 250) {
+  let t = null;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
 const app = $("app");
 const authForm = $("authForm");
 const loginTab = $("loginTab");
@@ -359,8 +365,13 @@ function avatarHue(name) {
 // ТЕМА
 // ======================================
 
+const RETRO_KEY = "vachat_retro_unlocked";
+function isRetroUnlocked() {
+  try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; }
+}
 function getSavedTheme() {
   const saved = localStorage.getItem("vachat_theme");
+  if (saved === "retro" && isRetroUnlocked()) return "retro";
   return saved === "dark" || saved === "newyear" ? saved : "light";
 }
 
@@ -374,7 +385,7 @@ function startSnow() {
   document.body.append(snowLayer);
   const glyphs = ["❄", "❅", "❆", "✻", "✼"];
   const createFlake = () => {
-    if (!snowLayer || document.hidden) return;
+    if (!snowLayer || document.hidden || snowLayer.childElementCount > 170) return;
     const flake = document.createElement("span");
     flake.className = "va-snowflake";
     flake.textContent = glyphs[Math.floor(Math.random() * glyphs.length)];
@@ -387,8 +398,8 @@ function startSnow() {
     snowLayer.append(flake);
     setTimeout(() => flake.remove(), 18000);
   };
-  for (let i = 0; i < 30; i++) createFlake();
-  snowTimer = setInterval(createFlake, 450);
+  for (let i = 0; i < 70; i++) createFlake();
+  snowTimer = setInterval(createFlake, 180);
 }
 
 function stopSnow() {
@@ -413,7 +424,8 @@ function applyTheme(theme) {
   if (meta) {
     meta.setAttribute("content",
       theme === "dark" ? "#0b1220" :
-      theme === "newyear" ? "#0f172a" : "#10b981");
+      theme === "newyear" ? "#0f172a" :
+      theme === "retro" ? "#3b2a20" : "#10b981");
   }
   if (document.body) syncSnow();
   else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
@@ -434,15 +446,239 @@ function applyTheme(theme) {
 applyTheme(getSavedTheme());
 
 // ======================================
+// ПАСХАЛКА: ↑ ↑ ↓ ↓ → → БОСС «V» → ретро-тема
+// (на телефоне — те же 5 свайпов подряд)
+// ======================================
+
+const BOSS_COMBO = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowRight"];
+const BOSS_CFG = { hp: 40, regenMs: 500, timeSec: 25, jumpEvery: 6 };
+let bossActive = false;
+
+function startBossFight() {
+  if (bossActive) return;
+  bossActive = true;
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+
+  const overlay = el("div", "va-boss-overlay");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-label", "Босс V");
+  const scan = el("div", "va-boss-scanlines");
+
+  const hud = el("div", "va-boss-hud");
+  const title = el("div", "va-boss-title", "БОСС: V");
+  const timerEl = el("div", "va-boss-timer", BOSS_CFG.timeSec.toFixed(1) + "с");
+  const hpWrap = el("div", "va-boss-hp");
+  const hpFill = el("div", "va-boss-hp-fill");
+  hpWrap.append(hpFill);
+  const fleeBtn = el("button", "va-boss-flee", "Сбежать");
+  fleeBtn.type = "button";
+  hud.append(title, hpWrap, timerEl, fleeBtn);
+
+  const arena = el("div", "va-boss-arena");
+  const warning = el("div", "va-boss-warning", "⚠ ВНИМАНИЕ ⚠");
+  const boss = el("button", "va-boss-v", "V");
+  boss.type = "button";
+  boss.setAttribute("aria-label", "Босс V — жми, чтобы бить");
+  boss.hidden = true;
+  const hint = el("div", "va-boss-hint", "Закликай букву V, пока не кончилось время!");
+  hint.hidden = true;
+  arena.append(warning, boss, hint);
+
+  overlay.append(scan, hud, arena);
+  document.body.append(overlay);
+
+  let hp = BOSS_CFG.hp, hits = 0, playing = false, finished = false;
+  let regenTimer = null, tickTimer = null, endAt = 0;
+  const timeouts = [];
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); timeouts.push(t); return t; };
+
+  const renderHp = () => { hpFill.style.width = Math.max(0, hp / BOSS_CFG.hp * 100) + "%"; };
+  renderHp();
+
+  function cleanup() {
+    clearInterval(regenTimer); clearInterval(tickTimer);
+    timeouts.forEach(clearTimeout);
+    document.removeEventListener("keydown", onKey, true);
+    bossActive = false;
+  }
+  function close() {
+    cleanup();
+    overlay.classList.add("hide");
+    setTimeout(() => overlay.remove(), 400);
+  }
+  function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
+  document.addEventListener("keydown", onKey, true);
+  fleeBtn.addEventListener("click", close);
+
+  function floatText(x, y, text) {
+    const f = el("span", "va-boss-dmg", text);
+    f.style.left = x + "px"; f.style.top = y + "px";
+    arena.append(f);
+    setTimeout(() => f.remove(), 700);
+  }
+  function sparks(n) {
+    const r = boss.getBoundingClientRect(), a = arena.getBoundingClientRect();
+    for (let i = 0; i < n; i++) {
+      const s = el("span", "va-boss-spark");
+      s.style.left = (r.left - a.left + r.width / 2) + "px";
+      s.style.top = (r.top - a.top + r.height / 2) + "px";
+      const ang = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 160;
+      s.style.setProperty("--dx", Math.cos(ang) * dist + "px");
+      s.style.setProperty("--dy", Math.sin(ang) * dist + "px");
+      arena.append(s);
+      setTimeout(() => s.remove(), 900);
+    }
+  }
+  function moveBoss() {
+    boss.style.left = (22 + Math.random() * 56) + "%";
+    boss.style.top = (28 + Math.random() * 44) + "%";
+  }
+
+  function showResult(win) {
+    const panel = el("div", "va-boss-result" + (win ? " win" : " lose"));
+    panel.append(el("div", "va-boss-result-title", win ? "ПОБЕДА!" : "БОСС ПОБЕДИЛ"));
+    panel.append(el("div", "va-boss-result-text", win
+      ? "Ты разблокировал эксклюзивную тему «Ретро» 📼 — она уже включена и теперь есть в настройках."
+      : "Не хватило скорости. Нужно бить быстрее, чем V восстанавливает здоровье."));
+    const row = el("div", "va-boss-result-row");
+    if (!win) {
+      const again = el("button", "va-boss-btn", "Ещё раз");
+      again.type = "button";
+      again.addEventListener("click", () => { close(); setTimeout(startBossFight, 450); });
+      row.append(again);
+    }
+    const ok = el("button", "va-boss-btn" + (win ? "" : " ghost"), win ? "Круто!" : "Закрыть");
+    ok.type = "button";
+    ok.addEventListener("click", close);
+    row.append(ok);
+    panel.append(row);
+    arena.append(panel);
+    ok.focus();
+  }
+
+  function finish(win) {
+    if (finished) return;
+    finished = true; playing = false;
+    clearInterval(regenTimer); clearInterval(tickTimer);
+    boss.disabled = true;
+    hint.hidden = true;
+    if (win) {
+      hp = 0; renderHp();
+      boss.classList.add("dying");
+      sparks(36);
+      later(() => sparks(24), 300);
+      try { localStorage.setItem(RETRO_KEY, "1"); } catch {}
+      applyTheme("retro");
+      later(() => { boss.hidden = true; showResult(true); }, 1100);
+      later(() => { try { showToast("Тема «Ретро» разблокирована", "Включить или сменить её можно в настройках"); } catch {} }, 1300);
+    } else {
+      boss.classList.add("laugh");
+      later(() => showResult(false), 700);
+    }
+  }
+
+  boss.addEventListener("pointerdown", e => {
+    if (!playing) return;
+    e.preventDefault();
+    hp -= 1; hits += 1;
+    renderHp();
+    boss.classList.remove("hit"); void boss.offsetWidth; boss.classList.add("hit");
+    const a = arena.getBoundingClientRect();
+    floatText(e.clientX - a.left, e.clientY - a.top, "-1");
+    if (hits % 3 === 0) sparks(4);
+    if (hp <= 0) return finish(true);
+    if (hits % BOSS_CFG.jumpEvery === 0) moveBoss();
+  });
+  // клавиатура: Enter/Пробел на кнопке тоже бьют
+  boss.addEventListener("keydown", e => {
+    if ((e.key === "Enter" || e.key === " ") && playing && !e.repeat) {
+      e.preventDefault();
+      boss.dispatchEvent(new PointerEvent("pointerdown", { clientX: boss.getBoundingClientRect().left + 40, clientY: boss.getBoundingClientRect().top + 40, bubbles: true }));
+    }
+  });
+
+  // сценарий: предупреждение → появление босса → бой
+  later(() => {
+    warning.classList.add("out");
+    boss.hidden = false;
+    moveBoss();
+    boss.classList.add("enter");
+    hint.hidden = false;
+  }, 1700);
+  later(() => {
+    playing = true;
+    endAt = Date.now() + BOSS_CFG.timeSec * 1000;
+    regenTimer = setInterval(() => { if (playing && hp < BOSS_CFG.hp) { hp += 1; renderHp(); } }, BOSS_CFG.regenMs);
+    tickTimer = setInterval(() => {
+      const left = Math.max(0, endAt - Date.now());
+      timerEl.textContent = (left / 1000).toFixed(1) + "с";
+      timerEl.classList.toggle("low", left < 5000);
+      if (left <= 0) finish(false);
+    }, 100);
+    boss.focus({ preventScroll: true });
+  }, 2500);
+  later(() => { hint.classList.add("fade"); }, 6500);
+}
+
+(function initBossCombo() {
+  let step = 0, resetTimer = null;
+  const push = key => {
+    if (bossActive) return;
+    clearTimeout(resetTimer);
+    if (key === BOSS_COMBO[step]) step += 1;
+    else step = key === BOSS_COMBO[0] ? 1 : 0;
+    if (step === BOSS_COMBO.length) { step = 0; startBossFight(); return; }
+    if (step > 0) resetTimer = setTimeout(() => { step = 0; }, 2500);
+  };
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (e.key.startsWith("Arrow")) push(e.key);
+  });
+
+  // свайпы на телефоне
+  let sx = 0, sy = 0;
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
+    if (Math.abs(dy) > Math.abs(dx) * 1.5) push(dy < 0 ? "ArrowUp" : "ArrowDown");
+    else if (Math.abs(dx) > Math.abs(dy) * 1.5 && dx > 0) push("ArrowRight");
+  }, { passive: true });
+})();
+
+// ======================================
 // МОДАЛЬНЫЕ
 // ======================================
 
 function openModal(title, content, buttons = []) {
+  const previousFocus = document.activeElement;
   const overlay = makeElement("div", "va-modal-overlay");
   const modal = makeElement("div", "va-modal");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
   const header = makeElement("div", "va-modal-header");
   header.append(makeElement("h2", "", title));
-  const close = makeButton("", "va-modal-close", () => overlay.remove());
+  const closeModal = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus?.();
+  };
+  const onKey = e => { if (e.key === "Escape") closeModal(); };
+  const close = makeButton("", "va-modal-close", closeModal);
+  close.setAttribute("aria-label", "Закрыть");
   close.append(icon("close"));
   header.append(close);
   const body = makeElement("div", "va-modal-body");
@@ -452,12 +688,14 @@ function openModal(title, content, buttons = []) {
   modal.append(header, body);
   if (buttons.length) modal.append(footer);
   overlay.append(modal);
-  overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
-  document.addEventListener("keydown", function esc(e) {
-    if (e.key === "Escape") { overlay.remove(); document.removeEventListener("keydown", esc); }
-  });
+  overlay.addEventListener("click", e => { if (e.target === overlay) closeModal(); });
+  // если оверлей удалили снаружи (b.callback(overlay) → overlay.remove()), слушатель тоже снимется
+  new MutationObserver((_, obs) => { if (!overlay.isConnected) { document.removeEventListener("keydown", onKey); obs.disconnect(); } })
+    .observe(document.body, { childList: true });
+  document.addEventListener("keydown", onKey);
   document.body.append(overlay);
-  return { overlay, body, modal, close: () => overlay.remove() };
+  close.focus?.();
+  return { overlay, body, modal, close: closeModal };
 }
 
 // ======================================
@@ -499,7 +737,7 @@ function chooseChatMedia() {
 
 async function uploadImage(file, folder) {
   if (!file) return null;
-  if (!file.type.startsWith("image/")) throw new Error("Можно загружать только изображения.");
+  if (!file.type.startsWith("image/") || /svg/i.test(file.type)) throw new Error("Можно загружать только изображения (JPG, PNG, WebP, GIF).");
   if (file.size > 5 * 1024 * 1024) throw new Error("Изображение должно быть не больше 5 МБ.");
   const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
   const path = `${folder}/${crypto.randomUUID()}.${ext}`;
@@ -509,22 +747,29 @@ async function uploadImage(file, folder) {
 }
 
 // в uploadChatMedia
+const ALLOWED_EXT = {
+  image: ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif"],
+  video: ["mp4", "webm", "mov", "m4v", "ogv"],
+  audio: ["webm", "ogg", "mp3", "m4a", "wav"]
+};
+
 async function uploadChatMedia(file, folder) {
   if (!file) return null;
-  const isImage = file.type.startsWith("image/");
+  const isImage = file.type.startsWith("image/") && !/svg/i.test(file.type);
   const isVideo = file.type.startsWith("video/");
-  const isAudio = file.type.startsWith("audio/") || file.type === "application/octet-stream";
+  const isAudio = file.type.startsWith("audio/");
   if (!isImage && !isVideo && !isAudio) throw new Error("Можно отправлять только изображения, видео и аудио.");
-  const maxSize = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
-  if (file.size > maxSize) throw new Error(isVideo ? "Видео не больше 50 МБ." : "Файл слишком большой.");
-  const ext = (file.name.split(".").pop() || (isVideo ? "mp4" : isAudio ? "webm" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+  const maxSize = isVideo ? 50 * 1024 * 1024 : isAudio ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (file.size > maxSize) throw new Error(isVideo ? "Видео не больше 50 МБ." : isAudio ? "Аудио не больше 15 МБ." : "Изображение не больше 10 МБ.");
+  const kind = isImage ? "image" : isVideo ? "video" : "audio";
+  const fallbackExt = isVideo ? "mp4" : isAudio ? "webm" : "jpg";
+  let ext = (file.name.split(".").pop() || fallbackExt).toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!ALLOWED_EXT[kind].includes(ext)) ext = fallbackExt;
 
-  // ✅ используем octet-stream, чтобы Supabase не ругался на audio/webm
-  const contentType = isImage ? file.type
-    : isVideo ? file.type
-    : "application/octet-stream";
+  // Аудио грузим как octet-stream, чтобы Supabase не ругался на audio/webm
+  const contentType = isAudio ? "application/octet-stream" : file.type;
 
-  // Prefix audio objects so WebM voice notes cannot be mistaken for WebM video.
+  // Префикс "audio-", чтобы голосовое WebM не путалось с WebM-видео.
   const prefix = isAudio ? "audio-" : "";
   const path = `${folder}/${prefix}${crypto.randomUUID()}.${ext}`;
   const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType });
@@ -1290,9 +1535,10 @@ async function showMessenger() {
       { key: "dark", label: "Тёмная", sticker: "🌙" },
       { key: "newyear", label: "Новогодняя", sticker: "🎄" }
     ];
+    if (isRetroUnlocked()) themeOptions.push({ key: "retro", label: "Ретро", sticker: "📼" });
     const themeGrid = makeElement("div", "settings-theme-grid");
     themeGrid.style.display = "grid";
-    themeGrid.style.gridTemplateColumns = "repeat(3, 1fr)";
+    themeGrid.style.gridTemplateColumns = "repeat(auto-fit, minmax(84px, 1fr))";
     themeGrid.style.gap = "10px";
 
     themeOptions.forEach(opt => {
@@ -1344,7 +1590,6 @@ async function showMessenger() {
     });
     sendRow.append(sendLeft, sendToggle);
     appearanceSection.append(sendRow);
-    if (window.attachNewYearButton) window.attachNewYearButton(appearanceSection);
 
     const logoSection = makeElement("section", "settings-section");
     logoSection.append(makeElement("h3", "settings-section-title", "Иконка приложения"));
@@ -2514,11 +2759,15 @@ async function showMessenger() {
     requestNotificationPermission().catch(() => {});
   }
 
-  presenceRefreshTimer = setInterval(() => renderPresencePanel(), 60 * 1000);
+  presenceRefreshTimer = setInterval(() => { if (!document.hidden) renderPresencePanel(); }, 60 * 1000);
 
   // ------------------------------
   // REALTIME
   // ------------------------------
+  const reloadClass = debounce(() => loadClassMessages().catch(error => { status.textContent = readableError(error); }), 250);
+  const reloadPersonal = debounce(() => Promise.resolve(loadPersonalMessages()).catch(error => { status.textContent = readableError(error); }), 250);
+  const reloadGroup = debounce(() => Promise.resolve(loadGroupMessages()).catch(error => { status.textContent = readableError(error); }), 250);
+
   realtimeChannel = db
     .channel("va-chat-" + currentClass.id + "-" + currentUser.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, payload => {
@@ -2532,16 +2781,16 @@ async function showMessenger() {
         );
       }
       if (activeMode === "class") {
-        loadClassMessages().catch(error => { status.textContent = readableError(error); });
+        reloadClass();
       } else {
         refreshUnreadBadges();
       }
     })
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, () => {
-      if (activeMode === "class") loadClassMessages().catch(() => {});
+      if (activeMode === "class") reloadClass();
     })
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages", filter: "class_id=eq." + currentClass.id }, () => {
-      if (activeMode === "class") loadClassMessages().catch(() => {});
+      if (activeMode === "class") reloadClass();
     })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, payload => {
       const item = payload.new;
@@ -2557,18 +2806,18 @@ async function showMessenger() {
       if (activeMode === "personal" && selectedPerson && (
         (item.sender_id === currentUser.id && item.recipient_id === selectedPerson.id) ||
         (item.sender_id === selectedPerson.id && item.recipient_id === currentUser.id)
-      )) loadPersonalMessages();
+      )) reloadPersonal();
       else scheduleSidebarRefresh();
     })
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, () => {
-      if (activeMode === "personal") loadPersonalMessages();
+      if (activeMode === "personal") reloadPersonal();
     })
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "private_messages", filter: "class_id=eq." + currentClass.id }, () => {
-      if (activeMode === "personal") loadPersonalMessages();
+      if (activeMode === "personal") reloadPersonal();
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "custom_chat_messages" }, payload => {
       const item = payload.new || payload.old;
-      if (activeMode === "group" && selectedGroup && item?.chat_id === selectedGroup.id) loadGroupMessages();
+      if (activeMode === "group" && selectedGroup && item?.chat_id === selectedGroup.id) reloadGroup();
       else refreshUnreadBadges();
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "chat_read_states" }, payload => {
@@ -2622,6 +2871,7 @@ async function showMessenger() {
 // ======================================
 
 async function logout() {
+  stopSnow();
   if (presenceRefreshTimer) { clearInterval(presenceRefreshTimer); presenceRefreshTimer = null; }
   if (realtimeChannel) { await db.removeChannel(realtimeChannel); realtimeChannel = null; }
   await db.auth.signOut();
@@ -2685,7 +2935,8 @@ init().finally(() => finishSplash());
    NEW YEAR: интерактив (ёлка, салют, тосты)
    ===================================================== */
 
-let newYearEnabled = localStorage.getItem("vachat_newyear_fx") !== "off";
+// Эффекты (ёлка, салют, снежки, гирлянда) — часть новогодней темы, отдельная кнопка больше не нужна
+const newYearEnabled = true;
 
 function isNewYearTheme() {
   return document.documentElement.dataset.theme === "newyear";
@@ -2780,14 +3031,24 @@ function ensureTree() {
     </svg>
   `;
   tree.addEventListener("click", () => {
-    launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 3);
-    showToast("🎄 С Новым годом!", "Счастья, здоровья и хороших оценок!");
+    treeClicks += 1;
+    tree.classList.remove("poke"); void tree.offsetWidth; tree.classList.add("poke");
+    if (treeClicks === 1) {
+      launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 3);
+      showToast("🎄 С Новым годом!", "Счастья, здоровья и хороших оценок!");
+    } else {
+      const r = tree.getBoundingClientRect();
+      launchFireworks(r.left + r.width / 2, r.top, 1);
+    }
+    if (treeClicks >= 30) { treeClicks = 0; flySanta(); }
   });
   document.body.append(tree);
 }
 
 /* --- Снег на земле --- */
 function ensureSnowGround() {
+  ensureGarland();
+  ensureSnowPile();
   if (!isNewYearTheme() || !newYearEnabled) {
     document.querySelector(".va-snow-ground")?.remove();
     return;
@@ -2824,11 +3085,312 @@ function launchFireworks(x, y, count = 1) {
   }
 }
 
+/* --- Гирлянда через весь верх экрана --- */
+let _garlandW = 0;
+function ensureGarland() {
+  const existing = document.querySelector(".va-garland");
+  if (!isNewYearTheme()) { existing?.remove(); _garlandW = 0; return; }
+  buildGarland();
+}
+function buildGarland() {
+  const w = Math.max(320, window.innerWidth);
+  let el = document.querySelector(".va-garland");
+  if (el && _garlandW === w) return;
+  _garlandW = w;
+  if (!el) { el = document.createElement("div"); el.className = "va-garland"; el.setAttribute("aria-hidden", "true"); document.body.append(el); }
+  const colors = ["#e11d48", "#fbbf24", "#22c55e", "#3b82f6", "#f472b6"];
+  const seg = 120, sag = 14, top = 3;
+  let wire = "M0 " + top, bulbs = "", n = 0;
+  for (let x = 0; x < w + seg; x += seg) {
+    wire += ` Q${x + seg / 2} ${top + sag * 2} ${x + seg} ${top}`;
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 5, mt = 1 - t;
+      const px = mt * mt * x + 2 * mt * t * (x + seg / 2) + t * t * (x + seg);
+      const py = mt * mt * top + 2 * mt * t * (top + sag * 2) + t * t * top;
+      const c = colors[n % colors.length];
+      bulbs += `<g class="gb gb${n % 3}" style="color:${c}"><rect x="${(px - 1.6).toFixed(1)}" y="${py.toFixed(1)}" width="3.2" height="3" fill="#1f2937"/><ellipse cx="${px.toFixed(1)}" cy="${(py + 7).toFixed(1)}" rx="3.4" ry="4.6" fill="${c}"/></g>`;
+      n++;
+    }
+  }
+  el.innerHTML = `<svg width="${w}" height="${top + sag + 14}" viewBox="0 0 ${w} ${top + sag + 14}" xmlns="http://www.w3.org/2000/svg"><path d="${wire}" stroke="#1f2937" stroke-width="1.4" fill="none"/>${bulbs}</svg>`;
+}
+window.addEventListener("resize", debounce(() => { if (isNewYearTheme()) buildGarland(); }, 200));
+
+/* --- Дед Мороз на санях (чёрный силуэт) --- */
+let treeClicks = 0;
+let santaFlying = false;
+const SANTA_SVG = `
+<svg viewBox="0 0 480 170" xmlns="http://www.w3.org/2000/svg" fill="#000" stroke="none">
+  <defs>
+    <g id="vaDeer">
+      <ellipse cx="0" cy="0" rx="28" ry="12"/>
+      <path d="M16 -6 L33 -27 L43 -22 L30 4 Z"/>
+      <ellipse cx="47" cy="-27" rx="11" ry="6.5" transform="rotate(-18 47 -27)"/>
+      <path d="M-26 -5 L-37 -13 L-31 1 Z"/>
+      <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke-width="4.5" d="M17 8 L38 19 L52 16 M11 10 L26 26 L40 29"/>
+        <path stroke-width="4.5" d="M-15 8 L-38 17 L-53 13 M-9 10 L-27 25 L-43 28"/>
+        <path stroke-width="2.6" d="M43 -32 L39 -47 L31 -51 M39 -47 L41 -58 M47 -33 L52 -48 L60 -50 M52 -48 L52 -58"/>
+      </g>
+    </g>
+  </defs>
+  <!-- мешок с подарками -->
+  <path d="M30 104 Q22 70 50 58 Q60 53 69 60 Q88 76 84 104 Z"/>
+  <path d="M46 60 L40 47 L56 53 Z"/>
+  <!-- полозья и корпус саней -->
+  <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="5" d="M16 132 L168 132 Q192 132 194 110 Q195 100 187 97"/>
+    <path stroke-width="5" d="M16 132 Q8 132 8 122"/>
+    <path stroke-width="4" d="M52 132 L54 110 M130 132 L128 110"/>
+  </g>
+  <path d="M26 76 Q30 110 54 112 L150 112 Q178 110 188 80 L175 80 Q167 96 146 98 L60 98 Q52 96 50 76 Z"/>
+  <!-- Дед Мороз -->
+  <path d="M86 98 Q86 64 110 60 Q134 64 138 98 Z"/>
+  <circle cx="114" cy="48" r="11"/>
+  <ellipse cx="121" cy="58" rx="10" ry="9"/>
+  <path d="M101 44 L116 20 L129 46 Z"/>
+  <circle cx="117" cy="17" r="5.5"/>
+  <rect x="99" y="41" width="32" height="6" rx="3"/>
+  <path d="M120 68 L154 80" fill="none" stroke="#000" stroke-width="7" stroke-linecap="round"/>
+  <!-- вожжи и упряжь -->
+  <g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round">
+    <path d="M154 80 Q200 86 246 92"/>
+    <path d="M188 84 Q216 90 244 92"/>
+    <path d="M296 92 Q330 90 352 84"/>
+  </g>
+  <!-- олени -->
+  <use href="#vaDeer" transform="translate(268 100) rotate(-3)"/>
+  <use href="#vaDeer" transform="translate(378 88) rotate(-8)"/>
+</svg>`;
+
+function flySanta() {
+  if (santaFlying) return;
+  santaFlying = true;
+  const rtl = Math.random() < 0.5;
+  const wrap = document.createElement("div");
+  wrap.className = "va-santa " + (rtl ? "rtl" : "ltr");
+  wrap.style.top = (9 + Math.random() * 26) + "vh";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.innerHTML = '<div class="va-santa-flip">' + SANTA_SVG + "</div>";
+  document.body.append(wrap);
+  setTimeout(() => { wrap.remove(); santaFlying = false; }, 8600);
+}
+
+/* --- Снежки: куча в правом нижнем углу --- */
+const SNOW = { held: null };
+
+function ensureSnowPile() {
+  const existing = document.querySelector(".va-snowpile");
+  if (!isNewYearTheme()) {
+    if (existing) existing.remove();
+    cancelSnowball();
+    return;
+  }
+  if (existing) return;
+  const pile = document.createElement("div");
+  pile.className = "va-snowpile";
+  const hint = document.createElement("span");
+  hint.className = "va-snow-hint";
+  hint.textContent = "Бери снежок и бросай ❄";
+  pile.append(hint);
+  [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]].forEach(([cx, row]) => {
+    const b = document.createElement("span");
+    b.className = "va-snowball-src";
+    b.style.setProperty("--x", cx);
+    b.style.setProperty("--row", row);
+    b.setAttribute("role", "button");
+    b.setAttribute("aria-label", "Снежок — перетащи и брось");
+    b.tabIndex = 0;
+    b.addEventListener("pointerdown", e => grabSnowball(e, b));
+    b.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      const r = b.getBoundingClientRect();
+      throwArc(r.left + r.width / 2, r.top + r.height / 2,
+        window.innerWidth * (0.25 + Math.random() * 0.5), window.innerHeight * (0.2 + Math.random() * 0.5));
+      b.classList.add("taken"); setTimeout(() => b.classList.remove("taken"), 700);
+    });
+    pile.append(b);
+  });
+  document.body.append(pile);
+}
+
+function placeBall(el, x, y, scale = 1) {
+  el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+}
+
+function grabSnowball(e, srcEl) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (SNOW.held) { cancelSnowball(); return; }
+  srcEl.classList.add("taken");
+  setTimeout(() => srcEl.classList.remove("taken"), 700);
+  const r = srcEl.getBoundingClientRect();
+  const el = document.createElement("div");
+  el.className = "va-snowball-held";
+  document.body.append(el);
+  const now = performance.now();
+  SNOW.held = {
+    el, id: e.pointerId, armed: false,
+    x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t0: now,
+    home: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+    samples: [{ x: e.clientX, y: e.clientY, t: now }]
+  };
+  placeBall(el, e.clientX, e.clientY, 1.1);
+  document.body.classList.add("va-carrying");
+  window.addEventListener("pointermove", onSnowMove);
+  window.addEventListener("pointerup", onSnowUp);
+  window.addEventListener("pointercancel", cancelSnowball);
+  window.addEventListener("keydown", onSnowKey, true);
+}
+
+function onSnowMove(e) {
+  const s = SNOW.held;
+  if (!s || s.armed || e.pointerId !== s.id) return;
+  s.x = e.clientX; s.y = e.clientY;
+  const now = performance.now();
+  s.samples.push({ x: s.x, y: s.y, t: now });
+  while (s.samples.length > 2 && now - s.samples[0].t > 110) s.samples.shift();
+  placeBall(s.el, s.x, s.y, 1.1);
+}
+
+function onSnowUp(e) {
+  const s = SNOW.held;
+  if (!s || s.armed || e.pointerId !== s.id) return;
+  const moved = Math.hypot(e.clientX - s.sx, e.clientY - s.sy);
+  if (moved < 28 && performance.now() - s.t0 < 500) {
+    // просто нажал — снежок «в руке», ждём, куда бросить
+    s.armed = true;
+    s.el.classList.add("armed");
+    placeBall(s.el, s.home.x, s.home.y - 34, 1.15);
+    document.addEventListener("pointerdown", onArmedDown, true);
+    return;
+  }
+  // бросок «щелчком»: скорость берём из последних движений
+  const a = s.samples[0], b = s.samples[s.samples.length - 1];
+  const dt = Math.max(16, b.t - a.t);
+  let vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
+  const x = s.x, y = s.y;
+  clearSnowHandlers(false);
+  s.el.remove();
+  SNOW.held = null;
+  document.body.classList.remove("va-carrying");
+  if (Math.hypot(vx, vy) > 0.15) flyBall(x, y, vx, vy);
+  else flyBall(x, y, 0, 0.05);
+}
+
+function onArmedDown(e) {
+  const s = SNOW.held;
+  if (!s) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const h = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  document.addEventListener("click", h, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener("click", h, true), 600);
+  if (e.target.closest?.(".va-snowball-src")) { cancelSnowball(); return; }
+  const from = { x: s.home.x, y: s.home.y - 34 };
+  cancelSnowball();
+  throwArc(from.x, from.y, e.clientX, e.clientY);
+}
+
+function onSnowKey(e) { if (e.key === "Escape") cancelSnowball(); }
+
+function clearSnowHandlers() {
+  window.removeEventListener("pointermove", onSnowMove);
+  window.removeEventListener("pointerup", onSnowUp);
+  window.removeEventListener("pointercancel", cancelSnowball);
+  window.removeEventListener("keydown", onSnowKey, true);
+  document.removeEventListener("pointerdown", onArmedDown, true);
+}
+
+function cancelSnowball() {
+  clearSnowHandlers();
+  if (SNOW.held) { SNOW.held.el.remove(); SNOW.held = null; }
+  document.body.classList.remove("va-carrying");
+}
+
+/* бросок по дуге в указанную точку */
+function throwArc(x0, y0, x1, y1) {
+  const el = document.createElement("div");
+  el.className = "va-snowball-fly";
+  document.body.append(el);
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const dur = Math.min(950, Math.max(420, 380 + dist * 0.45));
+  const h = Math.min(220, Math.max(40, dist * 0.25));
+  const t0 = performance.now();
+  (function step(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const x = x0 + (x1 - x0) * p;
+    const y = y0 + (y1 - y0) * p - 4 * h * p * (1 - p);
+    placeBall(el, x, y, 1.1 - 0.45 * p);
+    if (p < 1) requestAnimationFrame(step);
+    else { el.remove(); splat(x1, y1); }
+  })(t0);
+}
+
+/* бросок с физикой (по скорости движения пальца/мыши) */
+function flyBall(x, y, vx, vy) {
+  const sp = Math.hypot(vx, vy), cap = 3;
+  if (sp > cap) { vx *= cap / sp; vy *= cap / sp; }
+  vx *= 0.7; vy *= 0.7;
+  const el = document.createElement("div");
+  el.className = "va-snowball-fly";
+  document.body.append(el);
+  const g = 0.0012, floor = window.innerHeight - 6;
+  let last = performance.now(); const t0 = last;
+  (function step(now) {
+    const dt = Math.min(32, now - last); last = now;
+    vy += g * dt; x += vx * dt; y += vy * dt;
+    const life = (now - t0) / 1800;
+    placeBall(el, x, y, Math.max(0.5, 1.1 - 0.5 * life));
+    if (y >= floor && vy > 0) { el.remove(); splat(x, floor); return; }
+    if (x < -50 || x > window.innerWidth + 50 || now - t0 > 4500) { el.remove(); return; }
+    requestAnimationFrame(step);
+  })(last);
+}
+
+function splat(x, y) {
+  const s = document.createElement("div");
+  s.className = "va-splat";
+  const size = 54 + Math.random() * 34;
+  s.style.left = x + "px"; s.style.top = y + "px";
+  s.style.width = size + "px"; s.style.height = size + "px";
+  s.style.setProperty("--rot", Math.random() * 360 + "deg");
+  document.body.append(s);
+  for (let i = 0; i < 9; i++) {
+    const p = document.createElement("div");
+    p.className = "va-firework";
+    const ang = Math.random() * Math.PI * 2, d = 24 + Math.random() * 46, sz = 3 + Math.random() * 4;
+    p.style.left = x + "px"; p.style.top = y + "px";
+    p.style.width = sz + "px"; p.style.height = sz + "px";
+    p.style.background = "#fff";
+    p.style.setProperty("--dx", Math.cos(ang) * d + "px");
+    p.style.setProperty("--dy", Math.sin(ang) * d + "px");
+    document.body.append(p);
+    setTimeout(() => p.remove(), 950);
+  }
+  const all = document.querySelectorAll(".va-splat");
+  if (all.length > 24) all[0].remove();
+  setTimeout(() => s.remove(), 7000);
+}
+
 /* --- Тост --- */
 function showToast(title, text) {
   const toast = document.createElement("div");
   toast.className = "va-toast";
-  toast.innerHTML = `<span class="va-toast-emoji">🎉</span><div><div>${title}</div><div style="font-weight:400;font-size:13px;opacity:0.9">${text}</div></div>`;
+  toast.setAttribute("role", "status");
+  const emoji = document.createElement("span");
+  emoji.className = "va-toast-emoji";
+  emoji.textContent = "🎉";
+  const box = document.createElement("div");
+  const t = document.createElement("div");
+  t.textContent = title;
+  const s = document.createElement("div");
+  s.className = "va-toast-text";
+  s.textContent = text;
+  box.append(t, s);
+  toast.append(emoji, box);
   document.body.append(toast);
   requestAnimationFrame(() => toast.classList.add("show"));
   setTimeout(() => {
@@ -2838,34 +3400,19 @@ function showToast(title, text) {
 }
 
 /* --- Следим за сменой темы --- */
+let _prevTheme = document.documentElement.dataset.theme;
 const _themeObserver = new MutationObserver(() => {
+  const theme = document.documentElement.dataset.theme;
   ensureTree();
   ensureSnowGround();
+  if (theme === "newyear" && _prevTheme !== "newyear") {
+    // то, что раньше делала кнопка «Новогоднее настроение»
+    showToast("Праздник включён!", "Салют, ёлка, снежки и снег ждут тебя ✨");
+    launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 2);
+  }
+  _prevTheme = theme;
 });
 _themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-
-/* --- Кнопка "Новогоднее настроение" в настройках --- */
-/* (вызывается из openSettingsModal через window.attachNewYearButton) */
-window.attachNewYearButton = function (appearanceSection) {
-  if (!appearanceSection) return;
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "settings-newyear-btn" + (newYearEnabled ? " is-on" : "");
-  btn.textContent = newYearEnabled ? "🎄 Новогоднее настроение включено" : "🎄 Включить новогоднее настроение";
-  btn.addEventListener("click", () => {
-    newYearEnabled = !newYearEnabled;
-    localStorage.setItem("vachat_newyear_fx", newYearEnabled ? "on" : "off");
-    btn.classList.toggle("is-on", newYearEnabled);
-    btn.textContent = newYearEnabled ? "🎄 Новогоднее настроение включено" : "🎄 Включить новогоднее настроение";
-    ensureTree();
-    ensureSnowGround();
-    if (newYearEnabled) {
-      showToast("Праздник включён!", "Салют, ёлка и снег ждут тебя ✨");
-      launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 2);
-    }
-  });
-  appearanceSection.append(btn);
-};
 
 /* --- Первичный запуск при старте --- */
 function initNewYearFX() {

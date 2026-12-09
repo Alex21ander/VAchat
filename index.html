@@ -5,15 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#10b981">
   <meta name="description" content="VA Chat — школьный мессенджер">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta property="og:title" content="VA Chat — школьный мессенджер">
+  <meta property="og:description" content="Общайся со своим классом">
   <title>VA Chat — школьный мессенджер</title>
   <link rel="preconnect" href="https://zohhimpltawkaflzxdxe.supabase.co" crossorigin>
   <link rel="dns-prefetch" href="//zohhimpltawkaflzxdxe.supabase.co">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preload" href="style.css" as="style">
   <link rel="icon" type="image/png" href="https://github.com/Alex21ander/VAchat/blob/main/logo/VAon.png?raw=true">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <noscript><p style="padding:24px;text-align:center;font-family:sans-serif">Для работы VA Chat нужен включённый JavaScript.</p></noscript>
   <div id="splash" class="splash" aria-hidden="true">
     <div class="splash-bg-orbs">
       <span class="splash-orb s1"></span>
@@ -96,7 +102,7 @@
         </div>
         <div class="field">
           <label for="username">Имя пользователя</label>
-          <input id="username" required minlength="3" maxlength="24" pattern="[A-Za-zА-Яа-яЁё0-9_-]{3,24}" placeholder="Например, Иван5" autocomplete="username">
+          <input id="username" required autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" minlength="3" maxlength="24" pattern="[A-Za-zА-Яа-яЁё0-9_-]{3,24}" placeholder="Например, Иван5" autocomplete="username">
           <small>Без пробелов. Можно использовать буквы и цифры.</small>
         </div>
         <div class="field">
@@ -105,7 +111,7 @@
         </div>
         <div class="field">
           <label for="className">Название класса</label>
-          <input id="className" required maxlength="30" placeholder="Например, 5А" autocomplete="off">
+          <input id="className" required maxlength="30" autocapitalize="characters" enterkeyhint="next" placeholder="Например, 5А" autocomplete="off">
         </div>
         <div class="field">
           <label for="classPassword">Пароль класса</label>
@@ -116,7 +122,7 @@
           <input id="teacherCode" type="password" autocomplete="off" placeholder="Код для регистрации учителя">
         </div>
         <p id="classHint" class="hint"></p>
-        <button class="submit-btn" type="submit" id="submitBtn">Войти</button>
+        <button class="submit-btn" type="submit" id="submitBtn" aria-controls="message">Войти</button>
         <p id="message" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
