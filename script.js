@@ -723,7 +723,7 @@ function chooseChatMedia() {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
-    input.accept = "image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov";
+    input.accept = "*/*";
     input.style.display = "none";
     document.body.append(input);
     input.addEventListener("change", () => {
@@ -758,20 +758,22 @@ async function uploadChatMedia(file, folder) {
   const isImage = file.type.startsWith("image/") && !/svg/i.test(file.type);
   const isVideo = file.type.startsWith("video/");
   const isAudio = file.type.startsWith("audio/");
-  if (!isImage && !isVideo && !isAudio) throw new Error("Можно отправлять только изображения, видео и аудио.");
-  const maxSize = isVideo ? 50 * 1024 * 1024 : isAudio ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
-  if (file.size > maxSize) throw new Error(isVideo ? "Видео не больше 50 МБ." : isAudio ? "Аудио не больше 15 МБ." : "Изображение не больше 10 МБ.");
-  const kind = isImage ? "image" : isVideo ? "video" : "audio";
-  const fallbackExt = isVideo ? "mp4" : isAudio ? "webm" : "jpg";
+  const kind = isImage ? "image" : isVideo ? "video" : isAudio ? "audio" : "file";
+  const maxSize = isVideo ? 50 * 1024 * 1024 : isAudio ? 15 * 1024 * 1024 : isImage ? 10 * 1024 * 1024 : 25 * 1024 * 1024;
+  if (file.size > maxSize) throw new Error(isVideo ? "Видео не больше 50 МБ." : isAudio ? "Аудио не больше 15 МБ." : isImage ? "Изображение не больше 10 МБ." : "Файл не больше 25 МБ.");
+
+  const fallbackExt = isVideo ? "mp4" : isAudio ? "webm" : isImage ? "jpg" : "bin";
   let ext = (file.name.split(".").pop() || fallbackExt).toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!ALLOWED_EXT[kind].includes(ext)) ext = fallbackExt;
+  const allowed = kind === "file" ? /^[a-z0-9]{1,10}$/.test(ext) : (ALLOWED_EXT[kind] || []).includes(ext);
+  if (!allowed) ext = fallbackExt;
 
-  // Аудио грузим как octet-stream, чтобы Supabase не ругался на audio/webm
-  const contentType = isAudio ? "application/octet-stream" : file.type;
-
-  // Префикс "audio-", чтобы голосовое WebM не путалось с WebM-видео.
+  // Сохраняем исходное имя в пути: оно понадобится для красивой карточки файла в сообщении.
+  let originalName = (file.name || `file.${ext}`).normalize("NFKC");
+  if (!/\.[a-z0-9]{1,10}$/i.test(originalName)) originalName += `.${ext}`;
+  const safeName = originalName.replace(/[^\p{L}\p{N}._() -]/gu, "_").replace(/\s+/g, "_").slice(0, 90);
+  const contentType = isAudio ? "application/octet-stream" : (file.type || "application/octet-stream");
   const prefix = isAudio ? "audio-" : "";
-  const path = `${folder}/${prefix}${crypto.randomUUID()}.${ext}`;
+  const path = `${folder}/${prefix}${crypto.randomUUID()}_${safeName}`;
   const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType });
   if (error) throw error;
   return path;
@@ -783,6 +785,18 @@ function isAudioMedia(path) {
 }
 function isVideoMedia(path) {
   return /\.(mp4|webm|mov|m4v|ogv)$/i.test(path || "") && !isAudioMedia(path);
+}
+function isImageMedia(path) {
+  return /\.(png|jpe?g|gif|webp|avif|bmp|heic|heif)$/i.test(path || "");
+}
+function getStoredFileName(path) {
+  const base = (path || "").split("/").pop() || "Вложение";
+  // Новые загрузки имеют вид UUID_исходное-имя; старые — UUID.ext.
+  const underscore = base.indexOf("_");
+  return underscore >= 0 ? base.slice(underscore + 1) : base.replace(/^[0-9a-f-]{20,}_?/i, "") || base;
+}
+function getFileExtension(path) {
+  return ((getStoredFileName(path).split(".").pop() || "").toLowerCase());
 }
 
 const imageUrlCache = new Map();
@@ -1228,7 +1242,16 @@ async function showMessenger() {
 
   let brandClicks = 0;
   let brandClickTimer = null;
+  // Мгновенная реакция на физическое нажатие — до события click.
+  brandIcon.addEventListener("pointerdown", () => {
+    brandIcon.classList.add("is-pressed");
+  });
+  const releaseBrandPress = () => brandIcon.classList.remove("is-pressed");
+  brandIcon.addEventListener("pointerup", releaseBrandPress);
+  brandIcon.addEventListener("pointercancel", releaseBrandPress);
+  brandIcon.addEventListener("pointerleave", releaseBrandPress);
   brandIcon.addEventListener("click", () => {
+    releaseBrandPress();
     brandClicks++;
     brandIcon.classList.remove("bump");
     void brandIcon.offsetWidth;
@@ -1274,10 +1297,15 @@ async function showMessenger() {
   };
   const startHold = (e) => {
     if (e.type === "touchstart" && e.cancelable) e.preventDefault();
+    identity.classList.add("is-pressed");
     if (holdTimer) clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => { triggerWaves(); holdTimer = null; }, 5000);
+    holdTimer = setTimeout(() => { triggerWaves(); identity.classList.add("waves-active"); holdTimer = null; }, 650);
   };
-  const cancelHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+  const cancelHold = () => {
+    identity.classList.remove("is-pressed");
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    setTimeout(() => identity.classList.remove("waves-active"), 900);
+  };
   identity.addEventListener("mousedown", startHold);
   identity.addEventListener("touchstart", startHold, { passive: false });
   identity.addEventListener("mouseup", cancelHold);
@@ -1333,9 +1361,17 @@ async function showMessenger() {
   const attachBtn = makeButton("", "attach-btn", async () => {
     const files = await chooseChatMedia();
     if (files && files.length) {
-      selectedFiles = files;
+      // Повторное открытие выбора добавляет файлы, а не заменяет уже выбранные.
+      const known = new Set(selectedFiles.map(file => `${file.name}:${file.size}:${file.lastModified}`));
+      const added = files.filter(file => {
+        const key = `${file.name}:${file.size}:${file.lastModified}`;
+        if (known.has(key)) return false;
+        known.add(key);
+        return true;
+      });
+      selectedFiles = [...selectedFiles, ...added];
       showAttachmentPreview(selectedFiles);
-      status.textContent = `Прикреплено файлов: ${files.length}`;
+      status.textContent = `Прикреплено файлов: ${selectedFiles.length}`;
     }
   });
   attachBtn.append(icon("attach"));
@@ -1472,19 +1508,26 @@ async function showMessenger() {
         thumb.style.alignItems = "center";
         thumb.style.justifyContent = "center";
         thumb.style.color = "var(--primary-strong)";
-      } else {
+      } else if (file.type.startsWith("image/")) {
         const img = document.createElement("img");
         img.src = url; img.alt = file.name;
         thumb.append(img);
+      } else {
+        thumb.classList.add("attachment-file-icon");
+        const ext = (file.name.split(".").pop() || "FILE").slice(0, 5).toUpperCase();
+        thumb.append(makeElement("span", "attachment-file-ext", ext));
       }
       const info = makeElement("div", "attachment-info");
+      const name = makeElement("span", "attachment-name", file.name);
+      name.title = file.name;
       info.append(
-        makeElement("span", "attachment-name", file.name),
-        makeElement("span", "attachment-size", `${formatBytes(file.size)} · ${isVideo ? "Видео" : isAudio ? "Аудио" : "Фото"}`)
+        name,
+        makeElement("span", "attachment-size", `${formatBytes(file.size)} · ${isVideo ? "Видео" : isAudio ? "Аудио" : file.type.startsWith("image/") ? "Изображение" : "Документ / файл"}`)
       );
       const removeBtn = makeButton("", "attachment-remove", () => {
-        selectedFiles.splice(idx, 1);
+        selectedFiles = selectedFiles.filter((selected, selectedIndex) => selectedIndex !== idx);
         showAttachmentPreview(selectedFiles);
+        status.textContent = selectedFiles.length ? `Прикреплено файлов: ${selectedFiles.length}` : "Вложения удалены.";
       });
       removeBtn.append(icon("close"));
       item.append(thumb, info, removeBtn);
@@ -2046,6 +2089,60 @@ async function showMessenger() {
     return (rows || []).map(m => `${m.id}|${m.created_at}|${m.body || ""}|${m.image_path || ""}|${m.sender_id || m.user_id || ""}`).join(",");
   }
 
+
+  function createAudioMessagePlayer(url) {
+    const wrap = makeElement("div", "va-audio-message");
+    const audio = document.createElement("audio");
+    audio.src = url;
+    audio.preload = "metadata";
+    audio.className = "va-audio-element";
+    audio.setAttribute("aria-label", "Голосовое сообщение");
+    const play = makeButton("", "va-audio-play", () => {
+      if (audio.paused) {
+        document.querySelectorAll(".va-audio-element").forEach(other => {
+          if (other !== audio) other.pause();
+        });
+        audio.play().catch(() => {});
+      } else audio.pause();
+    });
+    play.innerHTML = ICONS.play;
+    play.setAttribute("aria-label", "Воспроизвести голосовое");
+    const wave = makeElement("button", "va-audio-wave");
+    wave.type = "button";
+    wave.setAttribute("aria-label", "Перемотка голосового сообщения");
+    for (let i = 0; i <  30; i++) {
+      const bar = makeElement("span", "va-audio-bar");
+      bar.style.setProperty("--bar-height", (18 + ((i * 17 + 11) % 25)) + "%");
+      wave.append(bar);
+    }
+    const time = makeElement("span", "va-audio-time", "0:00");
+    const fmt = n => {
+      if (!Number.isFinite(n)) return "0:00";
+      const v = Math.floor(n);
+      return Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0");
+    };
+    const update = () => {
+      time.textContent = fmt(audio.currentTime) + (Number.isFinite(audio.duration) ? " / " + fmt(audio.duration) : "");
+      const ratio = audio.duration ? audio.currentTime / audio.duration : 0;
+      wave.querySelectorAll(".va-audio-bar").forEach((bar, i) => bar.classList.toggle("played", i / 30 <= ratio));
+      play.innerHTML = audio.paused ? ICONS.play : ICONS.pause;
+      play.setAttribute("aria-label", audio.paused ? "Воспроизвести голосовое" : "Приостановить голосовое");
+    };
+    wave.addEventListener("click", e => {
+      if (!audio.duration) return;
+      const rect = wave.getBoundingClientRect();
+      audio.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * audio.duration;
+      update();
+    });
+    audio.addEventListener("timeupdate", update);
+    audio.addEventListener("loadedmetadata", update);
+    audio.addEventListener("play", update);
+    audio.addEventListener("pause", update);
+    audio.addEventListener("ended", () => { audio.currentTime = 0; update(); });
+    wrap.append(play, wave, time, audio);
+    return wrap;
+  }
+
   async function buildMessageBubble(item, kind, otherReadAt) {
     const mine = item.sender_id === currentUser.id || item.user_id === currentUser.id;
     const bubble = makeElement("article", "chat-message" + (mine ? " mine" : ""));
@@ -2066,26 +2163,48 @@ async function showMessenger() {
     if (item.image_path) {
       const url = await getImageUrl(item.image_path);
       if (url && isAudioMedia(item.image_path)) {
-        const audio = document.createElement("audio");
-        audio.controls = true;
-        audio.preload = "metadata";
-        audio.className = "message-audio-player";
-        const source = document.createElement("source");
-        source.src = url;
-        source.type = item.image_path.endsWith(".ogg") ? "audio/ogg"
-          : item.image_path.endsWith(".m4a") ? "audio/mp4"
-          : item.image_path.endsWith(".mp3") ? "audio/mpeg"
-          : "audio/webm";
-        audio.append(source);
-        bubble.append(audio);
+        bubble.append(createAudioMessagePlayer(url));
       } else if (url && isVideoMedia(item.image_path)) {
         bubble.append(createVideoPlayer(url, "Видео в сообщении"));
-      } else if (url) {
+      } else if (url && isImageMedia(item.image_path)) {
         const img = makeElement("img", "message-image");
-        img.src = url; img.alt = "Изображение"; img.loading = "lazy";
-        img.addEventListener("click", () => window.open(url, "_blank", "noopener"));
+        img.src = url; img.alt = "Изображение"; img.loading = "lazy"; img.decoding = "async";
+        img.tabIndex = 0;
+        img.setAttribute("role", "button");
+        img.setAttribute("aria-label", "Открыть изображение в чате");
+        const openImage = () => {
+          const overlay = makeElement("div", "va-image-lightbox");
+          const close = makeButton("×", "va-image-lightbox-close", () => {
+            overlay.remove(); document.removeEventListener("keydown", onKey);
+          });
+          close.setAttribute("aria-label", "Закрыть изображение");
+          const full = makeElement("img", "va-image-lightbox-img");
+          full.src = url; full.alt = "Изображение из сообщения";
+          overlay.append(close, full);
+          overlay.addEventListener("click", e => { if (e.target === overlay) { overlay.remove(); document.removeEventListener("keydown", onKey); } });
+          const onKey = e => { if (e.key === "Escape" && overlay.isConnected) { overlay.remove(); document.removeEventListener("keydown", onKey); } };
+          document.addEventListener("keydown", onKey);
+          document.body.append(overlay);
+          close.focus({ preventScroll: true });
+        };
+        img.addEventListener("click", openImage);
+        img.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openImage(); } });
         bubble.append(img);
-      } else bubble.append(makeElement("p", "message-image-error", "Не удалось загрузить файл."));
+      } else if (url) {
+        const fileCard = makeElement("a", "message-file-card");
+        fileCard.href = url; fileCard.target = "_blank"; fileCard.rel = "noopener noreferrer";
+        const ext = getFileExtension(item.image_path).slice(0, 5).toUpperCase() || "FILE";
+        const fileIcon = makeElement("span", "message-file-icon", ext);
+        const fileInfo = makeElement("span", "message-file-info");
+        fileInfo.append(
+          makeElement("strong", "message-file-name", getStoredFileName(item.image_path)),
+          makeElement("small", "message-file-caption", "Открыть или скачать файл")
+        );
+        const downloadIcon = makeElement("span", "message-file-download", "↗");
+        fileCard.append(fileIcon, fileInfo, downloadIcon);
+        fileCard.download = getStoredFileName(item.image_path);
+        bubble.append(fileCard);
+      } else bubble.append(makeElement("p", "message-image-error", "Не удалось загрузить вложение."));
     }
 
     const footer = makeElement("div", "message-footer");
