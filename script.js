@@ -367,10 +367,10 @@ function avatarHue(name) {
 
 const RETRO_KEY = "vachat_retro_unlocked";
 const CHAOS_KEY = "vachat_chaos_unlocked";
+const HACK_KEY = "vachat_hack_unlocked";
+function isRetroUnlocked() { try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; } }
 function isChaosUnlocked() { try { return localStorage.getItem(CHAOS_KEY) === "1"; } catch { return false; } }
-function isRetroUnlocked() {
-  try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; }
-}
+function isHackUnlocked() { try { return localStorage.getItem(HACK_KEY) === "1"; } catch { return false; } }
 function getSavedTheme() {
   const saved = localStorage.getItem("vachat_theme");
   if (saved === "retro" && isRetroUnlocked()) return "retro";
@@ -428,20 +428,17 @@ function applyTheme(theme) {
     meta.setAttribute("content",
       theme === "dark" ? "#0b1220" :
       theme === "newyear" ? "#0f172a" :
-      theme === "retro" ? "#3b2a20" : theme === "chaos" ? "#24104a" : "#10b981");
+      theme === "retro" ? "#3b2a20" :
+      theme === "chaos" ? "#24104a" :
       theme === "hack" ? "#001a0d" :
+      "#10b981");
   }
   if (document.body) syncSnow();
   else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
-    // переинициализация новогодних эффектов при смене темы
   if (typeof initNewYearFX === "function") {
-    // вызываем после того, как theme установлен
-    setTimeout(() => {
-      ensureTree();
-      ensureSnowGround();
-    }, 50);
+    setTimeout(() => { ensureTree(); ensureSnowGround(); }, 50);
   }
-    setTimeout(() => {
+  setTimeout(() => {
     if (typeof ensureTree === "function") ensureTree();
     if (typeof ensureSnowGround === "function") ensureSnowGround();
   }, 100);
@@ -635,7 +632,9 @@ function startBossFight() {
 // Комбинация: ← ← ↓ ↑ →
 // ======================================
 const BOSS_A_COMBO = ["ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowRight"];
+
 let bossAActive = false;
+let bossVAActive = false;
 function startBossAFight() {
   if (bossActive || bossAActive) return;
   bossAActive = true;
@@ -661,7 +660,7 @@ function startBossAFight() {
 (function initBossCombo() {
   let step = 0, resetTimer = null;
   const push = key => {
-    if (bossActive) return;
+    if (bossActive || bossAActive || bossVAActive) return;
     clearTimeout(resetTimer);
     if (key === BOSS_COMBO[step]) step += 1;
     else step = key === BOSS_COMBO[0] ? 1 : 0;
@@ -674,216 +673,13 @@ function startBossAFight() {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (e.key.startsWith("Arrow")) push(e.key);
   });
-
-  (function initBossACombo() {
-    let step = 0, reset = null;
-    document.addEventListener("keydown", e => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive) return;
-      const t=e.target; if(t && (t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable)) return;
-      if(!e.key.startsWith("Arrow")) return; clearTimeout(reset);
-      step = e.key===BOSS_A_COMBO[step] ? step+1 : (e.key===BOSS_A_COMBO[0] ? 1 : 0);
-      if(step===BOSS_A_COMBO.length){step=0;startBossAFight();return;}
-      if(step) reset=setTimeout(()=>step=0,2800);
-    });
-  })();
-
-  // ======================================
-// БОСС «VA» — мини-игра «Взлом школы»
-// Комбинация: ↑ ← ↓ → ↓
-// Награда: тема «Хакерская» (hack)
-// ======================================
-const BOSS_VA_COMBO = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "ArrowDown"];
-const HACK_KEY = "vachat_hack_unlocked";
-let bossVAActive = false;
-
-function isHackUnlocked() { try { return localStorage.getItem(HACK_KEY) === "1"; } catch { return false; } }
-
-function startBossVAFight() {
-  if (bossActive || bossAActive || bossVAActive) return;
-  bossVAActive = true;
-
-  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  const overlay = el("div", "va-va-overlay");
-  const scan = el("div", "va-va-scanlines");
-  const hud = el("div", "va-va-hud");
-  const title = el("div", "va-va-title", "БОСС: VA");
-  const timerEl = el("div", "va-va-timer", "45.0с");
-  const progress = el("div", "va-va-progress");
-  const progressFill = el("div", "va-va-progress-fill");
-  progress.append(progressFill);
-  const fleeBtn = el("button", "va-va-flee", "Сбежать");
-  fleeBtn.type = "button";
-  hud.append(title, progress, timerEl, fleeBtn);
-
-  const arena = el("div", "va-va-arena");
-  const warning = el("div", "va-va-warning", "⚠ СИСТЕМА ВЗЛОМАНА ⚠");
-  const terminal = el("div", "va-va-terminal");
-  const terminalOut = el("pre", "va-va-terminal-out", "> VA CORE v2.1\n> Инициализация...\n");
-  const seqRow = el("div", "va-va-seq");
-  const codeRow = el("div", "va-va-code");
-  const hint = el("div", "va-va-hint", "Собери последовательность из 5 стрелок. Кнопки ниже или клавиатура.");
-  terminal.append(terminalOut, hint, seqRow, codeRow);
-  arena.append(warning, terminal);
-  overlay.append(scan, hud, arena);
-  document.body.append(overlay);
-
-  const KEYS = ["↑", "←", "↓", "→"];
-  const KEYMAP = { ArrowUp: 0, ArrowLeft: 1, ArrowDown: 2, ArrowRight: 3 };
-  let expected = [], input = [], finished = false, playing = false;
-  let tickTimer = null, endAt = 0;
-  const timeouts = [];
-  const later = (fn, ms) => { const t = setTimeout(fn, ms); timeouts.push(t); return t; };
-
-  const buttons = KEYS.map((k, i) => {
-    const b = el("button", "va-va-btn", k);
-    b.type = "button";
-    b.addEventListener("pointerdown", e => { e.preventDefault(); press(i); });
-    seqRow.append(b);
-    return b;
-  });
-
-  function cleanup() {
-    clearInterval(tickTimer);
-    timeouts.forEach(clearTimeout);
-    document.removeEventListener("keydown", onKey, true);
-    bossVAActive = false;
-  }
-  function close() {
-    cleanup();
-    overlay.classList.add("hide");
-    setTimeout(() => overlay.remove(), 400);
-  }
-  function onKey(e) {
-    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
-    if (!playing || finished) return;
-    if (KEYMAP[e.key] !== undefined) { e.preventDefault(); press(KEYMAP[e.key]); }
-  }
-  document.addEventListener("keydown", onKey, true);
-  fleeBtn.addEventListener("click", close);
-
-  function floatCode(code) {
-    const pill = el("span", "va-va-code-pill", code);
-    codeRow.append(pill);
-    setTimeout(() => pill.classList.add("show"), 20);
-  }
-
-  function generateCode() {
-    expected = Array.from({ length: 5 }, () => Math.floor(Math.random() * 4));
-    input = [];
-    terminalOut.textContent += "\n> Новый код сгенерирован.\n> Повтори: " + expected.map(i => KEYS[i]).join(" ") + "\n";
-    terminal.scrollTop = terminal.scrollHeight;
-    buttons.forEach(b => b.classList.remove("active"));
-  }
-
-  function press(i) {
-    if (!playing || finished) return;
-    input.push(i);
-    buttons[i].classList.add("flash");
-    setTimeout(() => buttons[i].classList.remove("flash"), 220);
-    if (input[input.length - 1] !== expected[input.length - 1]) {
-      input = [];
-      terminalOut.textContent += "> ✗ Ошибка доступа. Код сброшен.\n";
-      terminal.scrollTop = terminal.scrollHeight;
-      if (navigator.vibrate) navigator.vibrate([30, 30, 30]);
-      return;
-    }
-    if (input.length === expected.length) {
-      const pct = Math.min(100, parseFloat(progressFill.style.width || "0") + 34);
-      progressFill.style.width = pct + "%";
-      terminalOut.textContent += "> ✓ Фрагмент ключа принят (" + pct.toFixed(0) + "%)\n";
-      terminal.scrollTop = terminal.scrollHeight;
-      floatCode("#" + Math.random().toString(16).slice(2, 6).toUpperCase());
-      if (navigator.vibrate) navigator.vibrate(20);
-      if (pct >= 100) return finish(true);
-      generateCode();
-    }
-  }
-
-  function finish(win) {
-    if (finished) return;
-    finished = true; playing = false;
-    clearInterval(tickTimer);
-    if (win) {
-      try { localStorage.setItem(HACK_KEY, "1"); } catch {}
-      applyTheme("hack");
-      terminalOut.textContent += "\n> ROOT ACCESS GRANTED\n> Тема «Хакерская» разблокирована.\n";
-      const panel = el("div", "va-va-result win");
-      panel.append(el("div", "va-va-result-title", "ДОСТУП ПОЛУЧЕН"));
-      panel.append(el("div", "va-va-result-text", "Ты сломал защиту VA и открыл тему «Хакерская» 💻. Она уже включена и есть в настройках."));
-      const ok = el("button", "va-va-btn-big", "Войти в систему");
-      ok.type = "button"; ok.addEventListener("click", close);
-      panel.append(ok);
-      arena.append(panel);
-      ok.focus();
-    } else {
-      const panel = el("div", "va-va-result lose");
-      panel.append(el("div", "va-va-result-title", "ДОСТУП ЗАПРЕЩЁН"));
-      panel.append(el("div", "va-va-result-text", "VA заблокировал тебя. Попробуй ещё раз — код каждый раз новый."));
-      const again = el("button", "va-va-btn-big", "Ещё раз");
-      again.type = "button"; again.addEventListener("click", () => { close(); setTimeout(startBossVAFight, 450); });
-      const ok = el("button", "va-va-btn-big ghost", "Закрыть");
-      ok.type = "button"; ok.addEventListener("click", close);
-      panel.append(again, ok);
-      arena.append(panel);
-    }
-  }
-
-  later(() => { warning.classList.add("out"); }, 1700);
-  later(() => {
-    playing = true;
-    endAt = Date.now() + 45000;
-    generateCode();
-    tickTimer = setInterval(() => {
-      const left = Math.max(0, endAt - Date.now());
-      timerEl.textContent = (left / 1000).toFixed(1) + "с";
-      timerEl.classList.toggle("low", left < 8000);
-      if (left <= 0) finish(false);
-    }, 100);
-  }, 2200);
-}
-
-// Регистрация комбо VA
-(function initBossVACombo() {
-  let step = 0, reset = null;
-  document.addEventListener("keydown", e => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive || bossVAActive) return;
-    const t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    if (!e.key.startsWith("Arrow")) return;
-    clearTimeout(reset);
-    step = e.key === BOSS_VA_COMBO[step] ? step + 1 : (e.key === BOSS_VA_COMBO[0] ? 1 : 0);
-    if (step === BOSS_VA_COMBO.length) { step = 0; startBossVAFight(); return; }
-    if (step) reset = setTimeout(() => { step = 0; }, 2800);
-  });
-  // свайпы: ↑ ← ↓ → ↓ — на телефоне
-  let sx = 0, sy = 0, swiped = "";
-  document.addEventListener("touchstart", e => {
-    if (e.touches.length !== 1) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY; swiped = "";
-  }, { passive: true });
-  document.addEventListener("touchend", e => {
-    if (bossActive || bossAActive || bossVAActive) return;
-    const t = e.changedTouches[0]; if (!t) return;
-    const dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
-    let k = "";
-    if (Math.abs(dy) > Math.abs(dx) * 1.5) k = dy < 0 ? "ArrowUp" : "ArrowDown";
-    else if (Math.abs(dx) > Math.abs(dy) * 1.5) k = dx > 0 ? "ArrowRight" : "ArrowLeft";
-    if (!k) return;
-    clearTimeout(reset);
-    step = k === BOSS_VA_COMBO[step] ? step + 1 : (k === BOSS_VA_COMBO[0] ? 1 : 0);
-    if (step === BOSS_VA_COMBO.length) { step = 0; startBossVAFight(); return; }
-    if (step) reset = setTimeout(() => { step = 0; }, 2800);
-  }, { passive: true });
-})();
-
-  // свайпы на телефоне
   let sx = 0, sy = 0;
   document.addEventListener("touchstart", e => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive: true });
   document.addEventListener("touchend", e => {
+    if (bossActive || bossAActive || bossVAActive) return;
     const t = e.changedTouches[0];
     if (!t) return;
     const dx = t.clientX - sx, dy = t.clientY - sy;
@@ -892,6 +688,333 @@ function startBossVAFight() {
     else if (Math.abs(dx) > Math.abs(dy) * 1.5 && dx > 0) push("ArrowRight");
   }, { passive: true });
 })();
+
+(function initBossACombo() {
+  let step = 0, reset = null;
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive || bossVAActive) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (!e.key.startsWith("Arrow")) return;
+    clearTimeout(reset);
+    step = e.key === BOSS_A_COMBO[step] ? step + 1 : (e.key === BOSS_A_COMBO[0] ? 1 : 0);
+    if (step === BOSS_A_COMBO.length) { step = 0; startBossAFight(); return; }
+    if (step) reset = setTimeout(() => { step = 0; }, 2800);
+  });
+  let sx = 0, sy = 0;
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (bossActive || bossAActive || bossVAActive) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
+    let k = "";
+    if (Math.abs(dy) > Math.abs(dx) * 1.5) k = dy < 0 ? "ArrowUp" : "ArrowDown";
+    else if (Math.abs(dx) > Math.abs(dy) * 1.5) k = dx > 0 ? "ArrowRight" : "ArrowLeft";
+    if (!k) return;
+    clearTimeout(reset);
+    step = k === BOSS_A_COMBO[step] ? step + 1 : (k === BOSS_A_COMBO[0] ? 1 : 0);
+    if (step === BOSS_A_COMBO.length) { step = 0; startBossAFight(); return; }
+    if (step) reset = setTimeout(() => { step = 0; }, 2800);
+  }, { passive: true });
+})();
+
+
+// ======================================
+// БОСС «VA» — ВЗЛОМ СИСТЕМЫ
+// Комбинация: ↑ ← ↓ → ↓
+// Набери 10 очков за 20 секунд!
+// ======================================
+
+const BOSS_VA_COMBO = [
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowDown",
+  "ArrowRight",
+  "ArrowDown"
+];
+
+function startBossVAFight() {
+  if (bossActive || bossAActive || bossVAActive) return;
+  bossVAActive = true;
+
+  const overlay = document.createElement("div");
+  overlay.className = "va-a-overlay";
+
+  const panel = document.createElement("section");
+  panel.className = "va-a-panel va-va-panel";
+
+  const title = document.createElement("h2");
+  title.textContent = "☠ БОСС VA — ВЗЛОМ СИСТЕМЫ";
+
+  const intro = document.createElement("p");
+  intro.textContent =
+    "Лови вирусы, избегай ловушек! Набери 10 очков за 20 секунд.";
+
+  const status = document.createElement("p");
+  status.className = "va-a-status";
+  status.textContent = "Очки: 0 / 10";
+
+  const timerText = document.createElement("p");
+  timerText.textContent = "Время: 20";
+
+  const grid = document.createElement("div");
+  grid.className = "va-va-grid";
+
+  const cells = [];
+  let score = 0;
+  let time = 20;
+  let ended = false;
+  let spawnTimer = null;
+  let clockTimer = null;
+
+  function clearGameTimers() {
+    clearInterval(spawnTimer);
+    clearInterval(clockTimer);
+  }
+
+  function cleanup() {
+    ended = true;
+    clearGameTimers();
+    document.removeEventListener("keydown", onKey, true);
+    bossVAActive = false;
+  }
+
+  function close() {
+    cleanup();
+    overlay.remove();
+  }
+
+  function showResult(win) {
+    if (ended) return;
+    ended = true;
+    clearGameTimers();
+
+    status.textContent = win
+      ? "ПОБЕДА! СИСТЕМА ВЗЛОМАНА! 🎉"
+      : "ВРЕМЯ ВЫШЛО! Попробуй ещё раз.";
+
+    grid.replaceChildren();
+
+    const result = document.createElement("p");
+    result.textContent = win
+      ? "Ты получил доступ к секретной теме HACK!"
+      : "Нужно набрать 10 очков за отведённое время.";
+
+    panel.append(result);
+
+    if (win) {
+      const reward = document.createElement("button");
+      reward.className = "va-a-reward";
+      reward.textContent = "🔓 Открыть тему HACK";
+
+      reward.onclick = () => {
+        try {
+          localStorage.setItem(HACK_KEY, "1");
+        } catch {}
+
+        applyTheme("hack");
+        showToast(
+          "Тема HACK разблокирована!",
+          "Настройки → Внешний вид"
+        );
+        close();
+      };
+
+      panel.append(reward);
+    } else {
+      const retry = document.createElement("button");
+      retry.className = "va-a-reward";
+      retry.textContent = "🔄 Повторить";
+
+      retry.onclick = () => {
+        close();
+        setTimeout(startBossVAFight, 300);
+      };
+
+      panel.append(retry);
+    }
+
+    const done = document.createElement("button");
+    done.className = "va-a-reward secondary";
+    done.textContent = "Закрыть";
+    done.onclick = close;
+    panel.append(done);
+  }
+
+  function spawn() {
+    if (ended) return;
+
+    cells.forEach(cell => {
+      cell.dataset.kind = "";
+      cell.textContent = "·";
+      cell.classList.remove("virus", "trap");
+    });
+
+    const virusIndex = Math.floor(Math.random() * 9);
+    let trapIndex;
+
+    do {
+      trapIndex = Math.floor(Math.random() * 9);
+    } while (trapIndex === virusIndex);
+
+    cells[virusIndex].dataset.kind = "virus";
+    cells[virusIndex].textContent = "🦠";
+    cells[virusIndex].classList.add("virus");
+
+    cells[trapIndex].dataset.kind = "trap";
+    cells[trapIndex].textContent = "💣";
+    cells[trapIndex].classList.add("trap");
+  }
+
+  function press(cell) {
+    if (ended) return;
+
+    const kind = cell.dataset.kind;
+    if (!kind) return;
+
+    if (kind === "virus") {
+      score++;
+      status.textContent = `Очки: ${score} / 10`;
+    } else if (kind === "trap") {
+      score = Math.max(0, score - 1);
+      status.textContent = `ЛОВУШКА! Очки: ${score} / 10`;
+    }
+
+    cell.dataset.kind = "";
+    cell.textContent = "·";
+    cell.classList.remove("virus", "trap");
+
+    if (score >= 10) {
+      showResult(true);
+    }
+  }
+
+  for (let i = 0; i < 9; i++) {
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.textContent = "·";
+    cell.addEventListener("click", () => press(cell));
+    cells.push(cell);
+    grid.append(cell);
+  }
+
+  function onKey(e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  }
+
+  const exit = document.createElement("button");
+  exit.className = "va-a-exit";
+  exit.textContent = "Сбежать";
+  exit.onclick = close;
+
+  panel.append(title, intro, status, timerText, grid, exit);
+  overlay.append(panel);
+  document.body.append(overlay);
+
+  document.addEventListener("keydown", onKey, true);
+
+  spawn();
+
+  spawnTimer = setInterval(spawn, 650);
+
+  clockTimer = setInterval(() => {
+    time--;
+    timerText.textContent = `Время: ${time}`;
+
+    if (time <= 0) {
+      showResult(false);
+    }
+  }, 1000);
+}
+
+
+(function initBossVACombo() {
+  let step = 0;
+  let reset = null;
+  let sx = 0, sy = 0;
+
+  function push(key) {
+    if (bossActive || bossAActive || bossVAActive) return;
+
+    clearTimeout(reset);
+
+    step = key === BOSS_VA_COMBO[step]
+      ? step + 1
+      : (key === BOSS_VA_COMBO[0] ? 1 : 0);
+
+    if (step === BOSS_VA_COMBO.length) {
+      step = 0;
+      startBossVAFight();
+      return;
+    }
+
+    if (step) {
+      reset = setTimeout(() => {
+        step = 0;
+      }, 2800);
+    }
+  }
+
+  document.addEventListener("keydown", e => {
+    if (
+      e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+      bossActive || bossAActive || bossVAActive
+    ) return;
+
+    const t = e.target;
+
+    if (
+      t && (
+        t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT" ||
+        t.isContentEditable
+      )
+    ) return;
+
+    if (e.key.startsWith("Arrow")) {
+      push(e.key);
+    }
+  });
+
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+  }, { passive: true });
+
+  document.addEventListener("touchend", e => {
+    if (bossActive || bossAActive || bossVAActive) return;
+
+    const t = e.changedTouches[0];
+    if (!t) return;
+
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
+
+    let key = "";
+
+    if (Math.abs(dy) > Math.abs(dx) * 1.5) {
+      key = dy < 0 ? "ArrowUp" : "ArrowDown";
+    } else if (Math.abs(dx) > Math.abs(dy) * 1.5) {
+      key = dx > 0 ? "ArrowRight" : "ArrowLeft";
+    }
+
+    if (key) push(key);
+  }, { passive: true });
+})();
+
+
 
 // ======================================
 // МОДАЛЬНЫЕ
