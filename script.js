@@ -33,6 +33,7 @@ let currentProfile = null;
 let currentClass = null;
 let realtimeChannel = null;
 let presenceRefreshTimer = null;
+let membershipTimer = null;
 
 const loadedChats = new Set();
 const chatRenderState = new Map();
@@ -366,18 +367,20 @@ function avatarHue(name) {
 // ======================================
 
 const RETRO_KEY = "vachat_retro_unlocked";
-const CHAOS_KEY = "vachat_chaos_unlocked";
-const HACK_KEY = "vachat_hack_unlocked";
-function isRetroUnlocked() { try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; } }
-function isChaosUnlocked() { try { return localStorage.getItem(CHAOS_KEY) === "1"; } catch { return false; } }
-function isHackUnlocked() { try { return localStorage.getItem(HACK_KEY) === "1"; } catch { return false; } }
+function isRetroUnlocked() {
+  try { return localStorage.getItem(RETRO_KEY) === "1"; } catch { return false; }
+}
+const PARTY_KEY = "vachat_party_unlocked";
+function isPartyUnlocked() {
+  try { return localStorage.getItem(PARTY_KEY) === "1"; } catch { return false; }
+}
 function getSavedTheme() {
   const saved = localStorage.getItem("vachat_theme");
   if (saved === "retro" && isRetroUnlocked()) return "retro";
-  if (saved === "chaos" && isChaosUnlocked()) return "chaos";
-  if (saved === "hack" && isHackUnlocked()) return "hack";
+  if (saved === "party" && isPartyUnlocked()) return "party";
   return saved === "dark" || saved === "newyear" ? saved : "light";
 }
+
 let snowLayer = null;
 let snowTimer = null;
 
@@ -420,6 +423,85 @@ function syncSnow() {
   }
 }
 
+// ---------- Тема «Вечеринка»: конфетти по тапу, искры за курсором, диско-шар ----------
+let partyOn = false;
+let partyBall = null;
+let partyTrailTs = 0;
+const PARTY_EMOJI = ["🎉", "🎈", "✨", "🥳", "🍕", "🦆", "🌈", "🍩", "🪩", "🎸", "🦄", "💥"];
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+function partyBurst(x, y, n = 10) {
+  if (reducedMotion()) n = Math.min(n, 3);
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement("span");
+    s.className = "va-confetti";
+    s.textContent = PARTY_EMOJI[Math.floor(Math.random() * PARTY_EMOJI.length)];
+    const ang = Math.random() * Math.PI * 2, dist = 50 + Math.random() * 110;
+    s.style.left = x + "px";
+    s.style.top = y + "px";
+    s.style.fontSize = 16 + Math.random() * 16 + "px";
+    s.style.setProperty("--dx", Math.cos(ang) * dist + "px");
+    s.style.setProperty("--dy", Math.sin(ang) * dist - 40 + "px");
+    s.style.setProperty("--rot", Math.random() * 720 - 360 + "deg");
+    document.body.append(s);
+    setTimeout(() => s.remove(), 1100);
+  }
+}
+function onPartyPointerDown(e) {
+  const t = e.target;
+  if (t && t.closest && t.closest(".va-boss-overlay, input, textarea, select")) return;
+  partyBurst(e.clientX, e.clientY, t && t.closest && t.closest("button, a") ? 6 : 10);
+}
+function onPartyPointerMove(e) {
+  if (e.pointerType !== "mouse") return;
+  const now = performance.now();
+  if (now - partyTrailTs < 70) return;
+  partyTrailTs = now;
+  const s = document.createElement("span");
+  s.className = "va-trail";
+  s.textContent = "✨";
+  s.style.left = e.clientX + "px";
+  s.style.top = e.clientY + "px";
+  document.body.append(s);
+  setTimeout(() => s.remove(), 700);
+}
+function startParty() {
+  if (partyOn) return;
+  partyOn = true;
+  document.addEventListener("pointerdown", onPartyPointerDown, true);
+  if (!reducedMotion()) document.addEventListener("pointermove", onPartyPointerMove, { passive: true });
+  partyBall = document.createElement("button");
+  partyBall.type = "button";
+  partyBall.className = "va-disco-ball";
+  partyBall.textContent = "🪩";
+  partyBall.title = "Диско-режим";
+  partyBall.setAttribute("aria-label", "Включить или выключить диско-режим");
+  partyBall.addEventListener("click", () => {
+    const on = document.documentElement.classList.toggle("va-disco");
+    partyBall.classList.toggle("on", on);
+    const r = partyBall.getBoundingClientRect();
+    partyBurst(r.left + r.width / 2, r.top + r.height / 2, on ? 16 : 6);
+  });
+  document.body.append(partyBall);
+}
+function stopParty() {
+  if (!partyOn) return;
+  partyOn = false;
+  document.removeEventListener("pointerdown", onPartyPointerDown, true);
+  document.removeEventListener("pointermove", onPartyPointerMove);
+  if (partyBall) { partyBall.remove(); partyBall = null; }
+  document.documentElement.classList.remove("va-disco");
+}
+function syncParty() {
+  try {
+    if (!document.body) return;
+    if (document.documentElement.dataset.theme === "party") startParty();
+    else stopParty();
+  } catch (err) {
+    console.warn("Party error:", err);
+  }
+}
+
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("vachat_theme", theme);
@@ -429,16 +511,19 @@ function applyTheme(theme) {
       theme === "dark" ? "#0b1220" :
       theme === "newyear" ? "#0f172a" :
       theme === "retro" ? "#3b2a20" :
-      theme === "chaos" ? "#24104a" :
-      theme === "hack" ? "#001a0d" :
-      "#10b981");
+      theme === "party" ? "#d946ef" : "#10b981");
   }
-  if (document.body) syncSnow();
-  else document.addEventListener("DOMContentLoaded", syncSnow, { once: true });
+  if (document.body) { syncSnow(); syncParty(); }
+  else document.addEventListener("DOMContentLoaded", () => { syncSnow(); syncParty(); }, { once: true });
+    // переинициализация новогодних эффектов при смене темы
   if (typeof initNewYearFX === "function") {
-    setTimeout(() => { ensureTree(); ensureSnowGround(); }, 50);
+    // вызываем после того, как theme установлен
+    setTimeout(() => {
+      ensureTree();
+      ensureSnowGround();
+    }, 50);
   }
-  setTimeout(() => {
+    setTimeout(() => {
     if (typeof ensureTree === "function") ensureTree();
     if (typeof ensureSnowGround === "function") ensureSnowGround();
   }, 100);
@@ -447,7 +532,8 @@ function applyTheme(theme) {
 applyTheme(getSavedTheme());
 
 // ======================================
-// ПАСХАЛКА: ↑ ↑ ↓ ↓ → → БОСС «V» → ретро-тема
+// ПАСХАЛКИ: ↑ ↑ ↓ ↓ → → БОСС «V» → ретро-тема
+//           ← ← → → ↑ → БОСС «A» → тема «Вечеринка»
 // (на телефоне — те же 5 свайпов подряд)
 // ======================================
 
@@ -627,45 +713,313 @@ function startBossFight() {
   later(() => { hint.classList.add("fade"); }, 6500);
 }
 
-// ======================================
-// БОСС «A» — мини-игра «ПАМЯТЬ АДМИНА»
-// Комбинация: ← ← ↓ ↑ →
-// ======================================
-const BOSS_A_COMBO = ["ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowRight"];
+const BOSS_A_COMBO = ["ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowUp"];
 
-let bossAActive = false;
-let bossVAActive = false;
-function startBossAFight() {
-  if (bossActive || bossAActive) return;
-  bossAActive = true;
-  const overlay = document.createElement("div"); overlay.className = "va-a-overlay";
-  const panel = document.createElement("section"); panel.className = "va-a-panel";
-  const title = document.createElement("h2"); title.textContent = "БОСС A — ХРАНИТЕЛЬ ПАРОЛЕЙ";
-  const intro = document.createElement("p"); intro.textContent = "Повтори последовательность кнопок. 3 раунда — и тема А-ХАОС твоя.";
-  const status = document.createElement("p"); status.className = "va-a-status"; status.textContent = "Раунд 1 из 3 · Запоминай!";
-  const sequence = document.createElement("div"); sequence.className = "va-a-sequence";
-  const grid = document.createElement("div"); grid.className = "va-a-grid";
-  const keys = ["↑", "←", "↓", "→"]; let round=-1, expected=[], input=[], locked=true, closed=false, timers=[];
-  const later=(fn,ms)=>{const t=setTimeout(fn,ms);timers.push(t);return t;};
-  const buttons=keys.map((k,i)=>{const b=document.createElement("button");b.type="button";b.textContent=k;b.addEventListener("click",()=>press(i));grid.append(b);return b;});
-  function cleanup(){closed=true;timers.forEach(clearTimeout);document.removeEventListener("keydown",onKey,true);bossAActive=false;}
-  function close(){cleanup();overlay.remove();}
-  function finish(){status.textContent="ПОБЕДА! А теперь попробуй объяснить учителю, что такое А-ХАОС 🤡";sequence.textContent="🤡✨🎉";grid.replaceChildren();const reward=document.createElement("button");reward.className="va-a-reward";reward.textContent="Включить тему А-ХАОС";reward.onclick=()=>{try{localStorage.setItem(CHAOS_KEY,"1");}catch{} applyTheme("chaos"); close(); showToast("Тема А-ХАОС открыта","Настройки → Внешний вид");};const done=document.createElement("button");done.className="va-a-reward secondary";done.textContent="Позже";done.onclick=close;panel.append(reward,done);}
-  function nextRound(){round++;if(round>=3){finish();return;}input=[];expected=Array.from({length:round+3},()=>Math.floor(Math.random()*4));status.textContent=`Раунд ${round+1} из 3 · Запоминай ${expected.length} стрелки`;sequence.textContent="";locked=true;expected.forEach((v,i)=>later(()=>{sequence.textContent=keys[v];buttons[v].classList.add("flash");later(()=>buttons[v].classList.remove("flash"),300);},650+i*650));later(()=>{locked=false;sequence.textContent="ТВОЯ ОЧЕРЕДЬ!";},650+expected.length*650);}
-  function press(i){if(locked||closed)return;input.push(i);sequence.textContent=input.map(x=>keys[x]).join(" ");if(input[input.length-1]!==expected[input.length-1]){locked=true;status.textContent="ОЙ. Память как у золотой рыбки. Повторим раунд!";later(()=>{round=Math.max(-1,round-1);nextRound();},900);return;}if(input.length===expected.length){locked=true;status.textContent="Верно! Сервер не упал.";later(nextRound,700);}}
-  function onKey(e){const map={ArrowUp:0,ArrowLeft:1,ArrowDown:2,ArrowRight:3};if(e.key==="Escape"){close();return;}if(map[e.key]!==undefined){e.preventDefault();press(map[e.key]);}}
-  const exit=document.createElement("button");exit.className="va-a-exit";exit.textContent="Сбежать";exit.onclick=close;panel.append(title,intro,status,sequence,grid,exit);overlay.append(panel);document.body.append(overlay);document.addEventListener("keydown",onKey,true);nextRound();
+// ======================================
+// БОСС «A» — «Поймай букву А» (разблокирует тему «Вечеринка»)
+// ======================================
+const BOSS_A_CFG = { hp: 12, lives: 3, timeSec: 40, goldenChance: 0.1, decoyChance: 0.3 };
+const BOSS_A_DECOYS = ["Б", "Я", "Ы", "Ж", "Ф", "Щ"];
+const BOSS_A_TAUNTS = {
+  start: ["Я — первая буква алфавита. Попробуй поймай!", "Ку-ку! Кто тут хочет тему?"],
+  spawn: ["Я тут, я там!", "Поймай меня, если сможешь!", "Ку-ку! 👋", "А вот и я!"],
+  hit: ["Ай! Это была моя любимая засечка!", "Ой-ёй-ёй!", "За что?! Я же просто буква!", "Больно... ну, чуть-чуть."],
+  gold: ["ЗОЛОТАЯ А?! Так нечестно!", "Это был мой блестящий бок!"],
+  decoy: ["Это не я, это {l}! Хи-хи 😆", "Промазал по {l}!", "{l} передаёт привет 👋"],
+  miss: ["Мимо! Ха-ха!", "Спасибо, подлечился! +1", "Слишком медленно 🐌"],
+  win: ["Ладно-ладно, забирай свою тему!"],
+  lose: ["Ха-ха! Я победил! 🏆"]
+};
+
+function startBossA() {
+  if (bossActive) return;
+  bossActive = true;
+
+  const C = BOSS_A_CFG;
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+  const overlay = el("div", "va-boss-overlay boss-a");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-label", "Босс A");
+
+  const hud = el("div", "va-boss-hud");
+  const title = el("div", "va-boss-title", "БОСС: A");
+  const hpWrap = el("div", "va-boss-hp");
+  const hpFill = el("div", "va-boss-hp-fill");
+  hpWrap.append(hpFill);
+  const timerEl = el("div", "va-boss-timer", C.timeSec.toFixed(1) + "с");
+  const fleeBtn = el("button", "va-boss-flee", "Сбежать");
+  fleeBtn.type = "button";
+  hud.append(title, hpWrap, timerEl, fleeBtn);
+
+  const arena = el("div", "va-boss-arena");
+  const warning = el("div", "va-boss-warning", "⚠ ВНИМАНИЕ ⚠");
+  const stage = el("div", "va-bossa-stage");
+  stage.hidden = true;
+  const row = el("div", "va-bossa-row");
+  const face = el("div", "va-bossa-face");
+  face.append(el("span", "", "A"), el("span", "va-bossa-shades", "😎"));
+  const bubble = el("div", "va-bossa-bubble", "…");
+  bubble.setAttribute("aria-live", "polite");
+  row.append(face, bubble);
+  const livesEl = el("div", "va-bossa-lives");
+  const grid = el("div", "va-bossa-grid");
+  const holes = [];
+  for (let i = 0; i < 9; i++) {
+    const btn = el("button", "va-bossa-hole");
+    btn.type = "button";
+    btn.setAttribute("aria-label", "Нора " + (i + 1));
+    const mole = el("span", "va-bossa-mole");
+    mole.setAttribute("aria-hidden", "true");
+    btn.append(mole, el("span", "va-bossa-hole-num", String(i + 1)));
+    grid.append(btn);
+    holes.push({ btn, mole });
+  }
+  const hint = el("div", "va-boss-hint", "Лови букву А! Остальные буквы — ловушки. Клавиши 1–9 тоже работают.");
+  hint.hidden = true;
+  stage.append(row, livesEl, grid);
+  arena.append(warning, stage, hint);
+  overlay.append(hud, arena);
+  document.body.append(overlay);
+
+  let hp = C.hp, lives = C.lives, playing = false, finished = false;
+  let spawnTimer = null, tickTimer = null, endAt = 0, lastHole = -1;
+  const moles = new Array(9).fill(null);
+  const timeouts = [];
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); timeouts.push(t); return t; };
+
+  const renderHp = () => { hpFill.style.width = Math.max(0, hp / C.hp * 100) + "%"; };
+  const renderLives = () => {
+    livesEl.textContent = "❤️".repeat(lives) + "🖤".repeat(C.lives - lives);
+    livesEl.setAttribute("aria-label", "Жизней: " + lives);
+  };
+  renderHp(); renderLives();
+
+  function say(text) {
+    bubble.textContent = text;
+    bubble.classList.remove("pop"); void bubble.offsetWidth; bubble.classList.add("pop");
+  }
+  function ouch() {
+    face.classList.remove("ouch"); void face.offsetWidth; face.classList.add("ouch");
+  }
+
+  function clearMoles() {
+    moles.forEach((m, i) => {
+      if (m) clearTimeout(m.timer);
+      moles[i] = null;
+      holes[i].mole.classList.remove("up", "hit");
+    });
+  }
+  function cleanup() {
+    clearTimeout(spawnTimer); clearInterval(tickTimer);
+    timeouts.forEach(clearTimeout);
+    clearMoles();
+    document.removeEventListener("keydown", onKey, true);
+    bossActive = false;
+  }
+  function close() {
+    cleanup();
+    overlay.classList.add("hide");
+    setTimeout(() => overlay.remove(), 400);
+  }
+  function onKey(e) {
+    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+    if (/^[1-9]$/.test(e.key) && playing && !e.repeat) {
+      e.preventDefault(); e.stopPropagation();
+      hit(Number(e.key) - 1);
+    }
+  }
+  document.addEventListener("keydown", onKey, true);
+  fleeBtn.addEventListener("click", close);
+
+  function holeCenter(i) {
+    const r = holes[i].btn.getBoundingClientRect(), a = arena.getBoundingClientRect();
+    return { x: r.left - a.left + r.width / 2, y: r.top - a.top + r.height / 2 };
+  }
+  function floatText(i, text) {
+    const { x, y } = holeCenter(i);
+    const f = el("span", "va-boss-dmg", text);
+    f.style.left = x + "px"; f.style.top = y + "px";
+    arena.append(f);
+    setTimeout(() => f.remove(), 700);
+  }
+  function sparks(i, n, color) {
+    const { x, y } = holeCenter(i);
+    for (let k = 0; k < n; k++) {
+      const s = el("span", "va-boss-spark");
+      s.style.left = x + "px"; s.style.top = y + "px";
+      if (color) s.style.background = color;
+      const ang = Math.random() * Math.PI * 2, dist = 50 + Math.random() * 130;
+      s.style.setProperty("--dx", Math.cos(ang) * dist + "px");
+      s.style.setProperty("--dy", Math.sin(ang) * dist + "px");
+      arena.append(s);
+      setTimeout(() => s.remove(), 900);
+    }
+  }
+
+  function showResult(win, reason) {
+    const panel = el("div", "va-boss-result" + (win ? " win" : " lose"));
+    panel.append(el("div", "va-boss-result-title", win ? "ПОБЕДА!" : "БОСС A ПОБЕДИЛ"));
+    panel.append(el("div", "va-boss-result-text", win
+      ? "Ты разблокировал эксклюзивную тему «Вечеринка» 🪩 — она уже включена. Тапай по экрану, жми на диско-шар и смотри, что будет!"
+      : reason));
+    const btns = el("div", "va-boss-result-row");
+    if (!win) {
+      const again = el("button", "va-boss-btn", "Ещё раз");
+      again.type = "button";
+      again.addEventListener("click", () => { close(); setTimeout(startBossA, 450); });
+      btns.append(again);
+    }
+    const ok = el("button", "va-boss-btn" + (win ? "" : " ghost"), win ? "Круто!" : "Закрыть");
+    ok.type = "button";
+    ok.addEventListener("click", close);
+    btns.append(ok);
+    panel.append(btns);
+    arena.append(panel);
+    ok.focus();
+  }
+
+  function finish(win, reason) {
+    if (finished) return;
+    finished = true; playing = false;
+    clearTimeout(spawnTimer); clearInterval(tickTimer);
+    clearMoles();
+    hint.hidden = true;
+    holes.forEach(h => { h.btn.disabled = true; });
+    if (win) {
+      hp = 0; renderHp();
+      say(pick(BOSS_A_TAUNTS.win));
+      face.classList.add("dead");
+      for (let k = 0; k < 4; k++) later(() => sparks(4, 14, k % 2 ? "#22d3ee" : "#f472b6"), k * 220);
+      try { localStorage.setItem(PARTY_KEY, "1"); } catch {}
+      applyTheme("party");
+      later(() => { stage.hidden = true; showResult(true); }, 1300);
+      later(() => { try { showToast("Тема «Вечеринка» разблокирована", "Включить или сменить её можно в настройках"); } catch {} }, 1500);
+    } else {
+      say(pick(BOSS_A_TAUNTS.lose));
+      face.classList.add("laugh");
+      later(() => showResult(false, reason), 900);
+    }
+  }
+
+  function hit(i) {
+    if (!playing) return;
+    const m = moles[i];
+    if (!m) return;
+    clearTimeout(m.timer);
+    moles[i] = null;
+    const mole = holes[i].mole;
+    mole.classList.add("hit");
+    later(() => { if (!moles[i]) mole.classList.remove("up", "hit"); }, 220);
+    if (m.type === "decoy") {
+      lives -= 1; renderLives();
+      floatText(i, "💔");
+      grid.classList.remove("shake"); void grid.offsetWidth; grid.classList.add("shake");
+      say(pick(BOSS_A_TAUNTS.decoy).replace("{l}", m.letter));
+      if (lives <= 0) finish(false, "Ты слишком часто тыкал не в ту букву. Ищи именно А!");
+      return;
+    }
+    const dmg = m.type === "gold" ? 3 : 1;
+    hp = Math.max(0, hp - dmg); renderHp();
+    floatText(i, "-" + dmg);
+    sparks(i, m.type === "gold" ? 14 : 5, m.type === "gold" ? "#fbbf24" : "#f472b6");
+    ouch();
+    say(pick(m.type === "gold" ? BOSS_A_TAUNTS.gold : BOSS_A_TAUNTS.hit));
+    if (hp <= 0) finish(true);
+  }
+
+  holes.forEach((h, i) => {
+    h.btn.addEventListener("pointerdown", e => { if (!playing) return; e.preventDefault(); hit(i); });
+    h.btn.addEventListener("keydown", e => {
+      if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); hit(i); }
+    });
+  });
+
+  function spawn() {
+    if (!playing) return;
+    const progress = 1 - hp / C.hp;                 // 0 → 1 по мере потери здоровья
+    const interval = 900 - progress * 380;
+    const stay = 1250 - progress * 500;
+    const maxLive = progress > 0.5 ? 2 : 1;
+    const live = moles.filter(Boolean).length;
+    if (live < maxLive) {
+      const free = [];
+      for (let i = 0; i < 9; i++) if (!moles[i] && i !== lastHole) free.push(i);
+      const i = pick(free);
+      lastHole = i;
+      const r = Math.random();
+      const type = r < C.goldenChance ? "gold" : r < C.goldenChance + C.decoyChance ? "decoy" : "a";
+      const letter = type === "decoy" ? pick(BOSS_A_DECOYS) : "A";
+      const mole = holes[i].mole;
+      mole.className = "va-bossa-mole " + type;
+      mole.textContent = letter;
+      requestAnimationFrame(() => mole.classList.add("up"));
+      const lifetime = type === "gold" ? stay * 0.75 : stay;
+      const timer = setTimeout(() => {
+        if (moles[i] !== rec) return;
+        moles[i] = null;
+        mole.classList.remove("up");
+        if (type !== "decoy") {                      // убежавшая А лечит босса
+          hp = Math.min(C.hp, hp + 1); renderHp();
+          say(pick(BOSS_A_TAUNTS.miss));
+        }
+      }, lifetime);
+      const rec = { type, letter, timer };
+      moles[i] = rec;
+      if (Math.random() < 0.25) say(pick(BOSS_A_TAUNTS.spawn));
+    }
+    spawnTimer = setTimeout(spawn, interval);
+  }
+
+  // сценарий: предупреждение → появление босса → игра
+  later(() => {
+    warning.classList.add("out");
+    stage.hidden = false;
+    stage.classList.add("enter");
+    hint.hidden = false;
+    say(pick(BOSS_A_TAUNTS.start));
+  }, 1500);
+  later(() => {
+    playing = true;
+    endAt = Date.now() + C.timeSec * 1000;
+    tickTimer = setInterval(() => {
+      const left = Math.max(0, endAt - Date.now());
+      timerEl.textContent = (left / 1000).toFixed(1) + "с";
+      timerEl.classList.toggle("low", left < 5000);
+      if (left <= 0) finish(false, "Время вышло, а босс A всё ещё в строю. Лови быстрее — особенно золотую А!");
+    }, 100);
+    spawn();
+  }, 2400);
+  later(() => hint.classList.add("fade"), 8000);
 }
 
 (function initBossCombo() {
-  let step = 0, resetTimer = null;
+  const COMBOS = [
+    { seq: BOSS_COMBO, run: () => startBossFight() },
+    { seq: BOSS_A_COMBO, run: () => startBossA() }
+  ];
+  const maxLen = Math.max(...COMBOS.map(c => c.seq.length));
+  let buf = [], resetTimer = null;
   const push = key => {
-    if (bossActive || bossAActive || bossVAActive) return;
+    if (bossActive) return;
     clearTimeout(resetTimer);
-    if (key === BOSS_COMBO[step]) step += 1;
-    else step = key === BOSS_COMBO[0] ? 1 : 0;
-    if (step === BOSS_COMBO.length) { step = 0; startBossFight(); return; }
-    if (step > 0) resetTimer = setTimeout(() => { step = 0; }, 2500);
+    buf.push(key);
+    if (buf.length > maxLen) buf.shift();
+    for (const c of COMBOS) {
+      const n = c.seq.length;
+      if (buf.length >= n && c.seq.every((k, idx) => buf[buf.length - n + idx] === k)) {
+        buf = [];
+        c.run();
+        return;
+      }
+    }
+    resetTimer = setTimeout(() => { buf = []; }, 2500);
   };
   document.addEventListener("keydown", e => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -673,348 +1027,22 @@ function startBossAFight() {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (e.key.startsWith("Arrow")) push(e.key);
   });
+
+  // свайпы на телефоне
   let sx = 0, sy = 0;
   document.addEventListener("touchstart", e => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive: true });
   document.addEventListener("touchend", e => {
-    if (bossActive || bossAActive || bossVAActive) return;
     const t = e.changedTouches[0];
     if (!t) return;
     const dx = t.clientX - sx, dy = t.clientY - sy;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
     if (Math.abs(dy) > Math.abs(dx) * 1.5) push(dy < 0 ? "ArrowUp" : "ArrowDown");
-    else if (Math.abs(dx) > Math.abs(dy) * 1.5 && dx > 0) push("ArrowRight");
+    else if (Math.abs(dx) > Math.abs(dy) * 1.5) push(dx > 0 ? "ArrowRight" : "ArrowLeft");
   }, { passive: true });
 })();
-
-(function initBossACombo() {
-  let step = 0, reset = null;
-  document.addEventListener("keydown", e => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || bossActive || bossAActive || bossVAActive) return;
-    const t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    if (!e.key.startsWith("Arrow")) return;
-    clearTimeout(reset);
-    step = e.key === BOSS_A_COMBO[step] ? step + 1 : (e.key === BOSS_A_COMBO[0] ? 1 : 0);
-    if (step === BOSS_A_COMBO.length) { step = 0; startBossAFight(); return; }
-    if (step) reset = setTimeout(() => { step = 0; }, 2800);
-  });
-  let sx = 0, sy = 0;
-  document.addEventListener("touchstart", e => {
-    if (e.touches.length !== 1) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-  }, { passive: true });
-  document.addEventListener("touchend", e => {
-    if (bossActive || bossAActive || bossVAActive) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
-    let k = "";
-    if (Math.abs(dy) > Math.abs(dx) * 1.5) k = dy < 0 ? "ArrowUp" : "ArrowDown";
-    else if (Math.abs(dx) > Math.abs(dy) * 1.5) k = dx > 0 ? "ArrowRight" : "ArrowLeft";
-    if (!k) return;
-    clearTimeout(reset);
-    step = k === BOSS_A_COMBO[step] ? step + 1 : (k === BOSS_A_COMBO[0] ? 1 : 0);
-    if (step === BOSS_A_COMBO.length) { step = 0; startBossAFight(); return; }
-    if (step) reset = setTimeout(() => { step = 0; }, 2800);
-  }, { passive: true });
-})();
-
-
-// ======================================
-// БОСС «VA» — ВЗЛОМ СИСТЕМЫ
-// Комбинация: ↑ ← ↓ → ↓
-// Набери 10 очков за 20 секунд!
-// ======================================
-
-const BOSS_VA_COMBO = [
-  "ArrowUp",
-  "ArrowLeft",
-  "ArrowDown",
-  "ArrowRight",
-  "ArrowDown"
-];
-
-function startBossVAFight() {
-  if (bossActive || bossAActive || bossVAActive) return;
-  bossVAActive = true;
-
-  const overlay = document.createElement("div");
-  overlay.className = "va-a-overlay";
-
-  const panel = document.createElement("section");
-  panel.className = "va-a-panel va-va-panel";
-
-  const title = document.createElement("h2");
-  title.textContent = "☠ БОСС VA — ВЗЛОМ СИСТЕМЫ";
-
-  const intro = document.createElement("p");
-  intro.textContent =
-    "Лови вирусы, избегай ловушек! Набери 10 очков за 20 секунд.";
-
-  const status = document.createElement("p");
-  status.className = "va-a-status";
-  status.textContent = "Очки: 0 / 10";
-
-  const timerText = document.createElement("p");
-  timerText.textContent = "Время: 20";
-
-  const grid = document.createElement("div");
-  grid.className = "va-va-grid";
-
-  const cells = [];
-  let score = 0;
-  let time = 20;
-  let ended = false;
-  let spawnTimer = null;
-  let clockTimer = null;
-
-  function clearGameTimers() {
-    clearInterval(spawnTimer);
-    clearInterval(clockTimer);
-  }
-
-  function cleanup() {
-    ended = true;
-    clearGameTimers();
-    document.removeEventListener("keydown", onKey, true);
-    bossVAActive = false;
-  }
-
-  function close() {
-    cleanup();
-    overlay.remove();
-  }
-
-  function showResult(win) {
-    if (ended) return;
-    ended = true;
-    clearGameTimers();
-
-    status.textContent = win
-      ? "ПОБЕДА! СИСТЕМА ВЗЛОМАНА! 🎉"
-      : "ВРЕМЯ ВЫШЛО! Попробуй ещё раз.";
-
-    grid.replaceChildren();
-
-    const result = document.createElement("p");
-    result.textContent = win
-      ? "Ты получил доступ к секретной теме HACK!"
-      : "Нужно набрать 10 очков за отведённое время.";
-
-    panel.append(result);
-
-    if (win) {
-      const reward = document.createElement("button");
-      reward.className = "va-a-reward";
-      reward.textContent = "🔓 Открыть тему HACK";
-
-      reward.onclick = () => {
-        try {
-          localStorage.setItem(HACK_KEY, "1");
-        } catch {}
-
-        applyTheme("hack");
-        showToast(
-          "Тема HACK разблокирована!",
-          "Настройки → Внешний вид"
-        );
-        close();
-      };
-
-      panel.append(reward);
-    } else {
-      const retry = document.createElement("button");
-      retry.className = "va-a-reward";
-      retry.textContent = "🔄 Повторить";
-
-      retry.onclick = () => {
-        close();
-        setTimeout(startBossVAFight, 300);
-      };
-
-      panel.append(retry);
-    }
-
-    const done = document.createElement("button");
-    done.className = "va-a-reward secondary";
-    done.textContent = "Закрыть";
-    done.onclick = close;
-    panel.append(done);
-  }
-
-  function spawn() {
-    if (ended) return;
-
-    cells.forEach(cell => {
-      cell.dataset.kind = "";
-      cell.textContent = "·";
-      cell.classList.remove("virus", "trap");
-    });
-
-    const virusIndex = Math.floor(Math.random() * 9);
-    let trapIndex;
-
-    do {
-      trapIndex = Math.floor(Math.random() * 9);
-    } while (trapIndex === virusIndex);
-
-    cells[virusIndex].dataset.kind = "virus";
-    cells[virusIndex].textContent = "🦠";
-    cells[virusIndex].classList.add("virus");
-
-    cells[trapIndex].dataset.kind = "trap";
-    cells[trapIndex].textContent = "💣";
-    cells[trapIndex].classList.add("trap");
-  }
-
-  function press(cell) {
-    if (ended) return;
-
-    const kind = cell.dataset.kind;
-    if (!kind) return;
-
-    if (kind === "virus") {
-      score++;
-      status.textContent = `Очки: ${score} / 10`;
-    } else if (kind === "trap") {
-      score = Math.max(0, score - 1);
-      status.textContent = `ЛОВУШКА! Очки: ${score} / 10`;
-    }
-
-    cell.dataset.kind = "";
-    cell.textContent = "·";
-    cell.classList.remove("virus", "trap");
-
-    if (score >= 10) {
-      showResult(true);
-    }
-  }
-
-  for (let i = 0; i < 9; i++) {
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.textContent = "·";
-    cell.addEventListener("click", () => press(cell));
-    cells.push(cell);
-    grid.append(cell);
-  }
-
-  function onKey(e) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    }
-  }
-
-  const exit = document.createElement("button");
-  exit.className = "va-a-exit";
-  exit.textContent = "Сбежать";
-  exit.onclick = close;
-
-  panel.append(title, intro, status, timerText, grid, exit);
-  overlay.append(panel);
-  document.body.append(overlay);
-
-  document.addEventListener("keydown", onKey, true);
-
-  spawn();
-
-  spawnTimer = setInterval(spawn, 650);
-
-  clockTimer = setInterval(() => {
-    time--;
-    timerText.textContent = `Время: ${time}`;
-
-    if (time <= 0) {
-      showResult(false);
-    }
-  }, 1000);
-}
-
-
-(function initBossVACombo() {
-  let step = 0;
-  let reset = null;
-  let sx = 0, sy = 0;
-
-  function push(key) {
-    if (bossActive || bossAActive || bossVAActive) return;
-
-    clearTimeout(reset);
-
-    step = key === BOSS_VA_COMBO[step]
-      ? step + 1
-      : (key === BOSS_VA_COMBO[0] ? 1 : 0);
-
-    if (step === BOSS_VA_COMBO.length) {
-      step = 0;
-      startBossVAFight();
-      return;
-    }
-
-    if (step) {
-      reset = setTimeout(() => {
-        step = 0;
-      }, 2800);
-    }
-  }
-
-  document.addEventListener("keydown", e => {
-    if (
-      e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
-      bossActive || bossAActive || bossVAActive
-    ) return;
-
-    const t = e.target;
-
-    if (
-      t && (
-        t.tagName === "INPUT" ||
-        t.tagName === "TEXTAREA" ||
-        t.tagName === "SELECT" ||
-        t.isContentEditable
-      )
-    ) return;
-
-    if (e.key.startsWith("Arrow")) {
-      push(e.key);
-    }
-  });
-
-  document.addEventListener("touchstart", e => {
-    if (e.touches.length !== 1) return;
-    sx = e.touches[0].clientX;
-    sy = e.touches[0].clientY;
-  }, { passive: true });
-
-  document.addEventListener("touchend", e => {
-    if (bossActive || bossAActive || bossVAActive) return;
-
-    const t = e.changedTouches[0];
-    if (!t) return;
-
-    const dx = t.clientX - sx;
-    const dy = t.clientY - sy;
-
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 70) return;
-
-    let key = "";
-
-    if (Math.abs(dy) > Math.abs(dx) * 1.5) {
-      key = dy < 0 ? "ArrowUp" : "ArrowDown";
-    } else if (Math.abs(dx) > Math.abs(dy) * 1.5) {
-      key = dx > 0 ? "ArrowRight" : "ArrowLeft";
-    }
-
-    if (key) push(key);
-  }, { passive: true });
-})();
-
-
 
 // ======================================
 // МОДАЛЬНЫЕ
@@ -1107,7 +1135,7 @@ async function uploadImage(file, folder) {
 const ALLOWED_EXT = {
   image: ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif"],
   video: ["mp4", "webm", "mov", "m4v", "ogv"],
-  audio: ["webm", "ogg", "mp3", "m4a", "wav"]
+  audio: ["webm", "ogg", "oga", "opus", "mp3", "m4a", "aac", "wav", "flac", "weba", "mp4"]
 };
 
 async function uploadChatMedia(file, folder) {
@@ -1128,8 +1156,7 @@ async function uploadChatMedia(file, folder) {
   let originalName = (file.name || `file.${ext}`).normalize("NFKC");
   if (!/\.[a-z0-9]{1,10}$/i.test(originalName)) originalName += `.${ext}`;
   const safeName = originalName.replace(/[^\p{L}\p{N}._() -]/gu, "_").replace(/\s+/g, "_").slice(0, 90);
-  // Для голосовых сохраняем настоящий MIME-тип: иначе Storage может отклонить файл.
-  const contentType = file.type || (isAudio ? "audio/webm" : "application/octet-stream");
+  const contentType = isAudio ? "application/octet-stream" : (file.type || "application/octet-stream");
   const prefix = isAudio ? "audio-" : "";
   const path = `${folder}/${prefix}${crypto.randomUUID()}_${safeName}`;
   const { error } = await db.storage.from("chat-media").upload(path, file, { cacheControl: "3600", upsert: false, contentType });
@@ -1139,7 +1166,23 @@ async function uploadChatMedia(file, folder) {
 
 function isAudioMedia(path) {
   const name = (path || "").split("/").pop() || "";
-  return /^audio-.*\.(webm|ogg|mp3|m4a|wav|aac)$/i.test(name) || /\.(ogg|mp3|m4a|wav|aac)$/i.test(name);
+  if (/^audio-/i.test(name)) return true; // префикс ставит uploadChatMedia для любых аудио
+  return /\.(ogg|oga|opus|mp3|m4a|aac|wav|flac|weba)$/i.test(name);
+}
+// Определяем реальный формат по первым байтам — сервер отдаёт аудио как octet-stream,
+// а Safari/iOS с таким типом не играет.
+function sniffAudioMime(buf, path) {
+  const b = new Uint8Array(buf.slice(0, 12));
+  const s = String.fromCharCode(...b);
+  if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) return "audio/webm";
+  if (s.startsWith("OggS")) return "audio/ogg";
+  if (s.startsWith("RIFF")) return "audio/wav";
+  if (s.slice(4, 8) === "ftyp") return "audio/mp4";
+  if (s.startsWith("fLaC")) return "audio/flac";
+  if (s.startsWith("ID3") || (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0)) return "audio/mpeg";
+  const ext = ((path || "").split(".").pop() || "").toLowerCase();
+  return { webm: "audio/webm", weba: "audio/webm", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg",
+           m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac" }[ext] || "audio/webm";
 }
 function isVideoMedia(path) {
   return /\.(mp4|webm|mov|m4v|ogv)$/i.test(path || "") && !isAudioMedia(path);
@@ -1501,12 +1544,15 @@ authForm.addEventListener("submit", async event => {
   const group = className.value.trim();
   const groupPass = classPassword.value;
 
+  let accountCreated = false;      // signUp прошёл — в базе уже есть аккаунт
+  let registrationDone = false;    // профиль и класс готовы — откатывать больше нельзя
   try {
     let authData;
     if (mode === "register") {
       const result = await db.auth.signUp({ email: usernameEmail(name), password: pass });
       if (result.error) throw result.error;
       authData = result.data;
+      accountCreated = !!authData.user;
       if (!authData.session || !authData.user) throw new Error("Аккаунт создан, но вход ещё не выполнен.");
       const { error } = await db.rpc("setup_profile", {
         p_username: name, p_role: selectedRole,
@@ -1536,12 +1582,27 @@ authForm.addEventListener("submit", async event => {
       if (error) throw error;
       classId = data;
     }
+    registrationDone = true;
     currentUser = authData.user;
     currentClass = { id: classId, name: group };
     localStorage.setItem("vachat_class_id", classId);
     await showMessenger();
   } catch (error) {
-    showMessage(readableError(error), "error");
+    let text = readableError(error);
+    if (mode === "register" && accountCreated && !registrationDone) {
+      // регистрация не дошла до конца — стираем всё, что успело создаться
+      let removed = false;
+      try {
+        const { error: delError } = await db.rpc("delete_my_account");
+        removed = !delError;
+        if (delError) console.warn("Откат регистрации не удался:", delError);
+      } catch (e) { console.warn("Откат регистрации не удался:", e); }
+      try { await db.auth.signOut(); } catch (_) {}
+      currentUser = null; currentProfile = null; currentClass = null;
+      localStorage.removeItem("vachat_class_id");
+      text += removed ? " Аккаунт не создан." : " Аккаунт мог остаться недозавершённым — попробуй позже или напиши админу.";
+    }
+    showMessage(text, "error");
   } finally {
     setBusy(false);
   }
@@ -1580,10 +1641,12 @@ function triggerEasterEgg() {
 
 async function showMessenger() {
   if (presenceRefreshTimer) { clearInterval(presenceRefreshTimer); presenceRefreshTimer = null; }
+  if (membershipTimer) { clearInterval(membershipTimer); membershipTimer = null; }
   if (realtimeChannel) { await db.removeChannel(realtimeChannel); realtimeChannel = null; }
 
   chatRenderState.clear();
   currentRenderedKey = null;
+  await loadAdminFlag();
 
   app.replaceChildren();
 
@@ -1629,7 +1692,7 @@ async function showMessenger() {
   brand.append(brandText);
 
   const identity = makeElement("div", "user-identity",
-    currentProfile.username + " · " + (currentProfile.role === "teacher" ? "Учитель" : "Ученик"));
+    currentProfile.username + " · " + (currentProfile.role === "teacher" ? "Учитель" : "Ученик") + (currentProfile.isAdmin ? " · Админ" : ""));
 
   let holdTimer = null;
   const triggerWaves = () => {
@@ -1680,7 +1743,14 @@ async function showMessenger() {
   settingsBtn.append(icon("gear"), document.createTextNode(" Настройки"));
   settingsBtn.setAttribute("aria-label", "Настройки");
 
-  topbar.append(brand, identity, callsButton, settingsBtn);
+  topbar.append(brand, identity, callsButton);
+  if (currentProfile.isAdmin) {
+    const adminBtn = makeButton("", "secondary-btn admin-btn", () => openAdminPanel());
+    adminBtn.append(icon("shield"), document.createTextNode(" Админ"));
+    adminBtn.setAttribute("aria-label", "Админ-панель");
+    topbar.append(adminBtn);
+  }
+  topbar.append(settingsBtn);
 
   const tabs = makeElement("div", "chat-tabs");
   const classTab = makeButton("Классный чат", "chat-tab active", () => switchTab("class"));
@@ -1810,32 +1880,43 @@ async function showMessenger() {
   let recChunks = [];
   let recTimer = null;
   let recSeconds = 0;
+  const voiceIdleTitle = voiceBtn.title || "Голосовое сообщение";
   voiceBtn.addEventListener("click", async () => {
     if (mediaRecorder && mediaRecorder.state === "recording") {
       mediaRecorder.stop();
       return;
     }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      status.textContent = "Этот браузер не умеет записывать голосовые.";
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const audioTypes = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"];
-      const mime = audioTypes.find(type => MediaRecorder.isTypeSupported(type)) || "";
-      mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      // Chrome/Firefox пишут webm/ogg, Safari/iOS — только mp4: выбираем то, что реально поддерживается
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+      const mime = candidates.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      mediaRecorder = recorder;
       recChunks = [];
-      mediaRecorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
-      mediaRecorder.onstop = async () => {
+      const startedAt = Date.now();
+      recorder.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+      recorder.onstop = () => {
         clearInterval(recTimer);
         voiceBtn.classList.remove("recording");
+        voiceBtn.title = voiceIdleTitle;
         stream.getTracks().forEach(t => t.stop());
-        const type = (mediaRecorder.mimeType || recChunks[0]?.type || "audio/webm").split(";")[0].toLowerCase();
-        const blob = new Blob(recChunks, { type });
-        if (blob.size < 500) { status.textContent = "Запись слишком короткая — попробуй ещё раз."; return; }
-        const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
-        const file = new File([blob], `voice-${Date.now()}.${ext}`, { type });
+        const baseType = (recorder.mimeType || mime || "audio/webm").split(";")[0];
+        const blob = new Blob(recChunks, { type: baseType });
+        if (blob.size < 500) return;
+        const ext = /mp4|aac/.test(baseType) ? "m4a" : /ogg/.test(baseType) ? "ogg" : "webm";
+        const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        // длительность зашита в имя: у webm из MediaRecorder в метаданных её нет
+        const file = new File([blob], `voice-${Date.now()}-${secs}s.${ext}`, { type: baseType });
         selectedFiles = [file];
         showAttachmentPreview(selectedFiles);
         status.textContent = "Голосовое готово — нажми «Отправить».";
       };
-      mediaRecorder.start();
+      recorder.start();
       voiceBtn.classList.add("recording");
       recSeconds = 0;
       voiceBtn.title = "Идёт запись… Нажми, чтобы остановить";
@@ -1938,8 +2019,7 @@ async function showMessenger() {
       { key: "newyear", label: "Новогодняя", sticker: "🎄" }
     ];
     if (isRetroUnlocked()) themeOptions.push({ key: "retro", label: "Ретро", sticker: "📼" });
-    if (isChaosUnlocked()) themeOptions.push({ key: "chaos", label: "А-ХАОС", sticker: "🤡" });
-    if (isHackUnlocked()) themeOptions.push({ key: "hack", label: "Хакерская", sticker: "💻" });
+    if (isPartyUnlocked()) themeOptions.push({ key: "party", label: "Вечеринка", sticker: "🪩" });
     const themeGrid = makeElement("div", "settings-theme-grid");
     themeGrid.style.display = "grid";
     themeGrid.style.gridTemplateColumns = "repeat(auto-fit, minmax(84px, 1fr))";
@@ -2051,48 +2131,6 @@ async function showMessenger() {
     });
     notifRow.append(notifLeft, notifToggle);
     notifSection.append(notifRow);
-
-    // Администрирование доступно только пользователям из защищённой таблицы admins.
-    try {
-      const { data: adminFlag, error: adminCheckError } = await db.rpc("vachat_is_admin");
-      if (!adminCheckError && adminFlag === true) {
-        const adminSection = makeElement("section", "settings-section");
-        adminSection.append(makeElement("h3", "settings-section-title", "Панель администратора"));
-        const adminHint = makeElement("p", "settings-about-text", "Назначай администраторов по имени пользователя. Снять права можно в любой момент.");
-        const adminInput = makeElement("input", "field-input");
-        adminInput.type = "text"; adminInput.placeholder = "Логин пользователя"; adminInput.maxLength = 24;
-        adminInput.autocomplete = "off";
-        const adminActions = makeElement("div", "settings-admin-actions");
-        const grantBtn = makeButton("Назначить админом", "submit-btn", async () => {
-          const name = adminInput.value.trim(); if (!name) { adminHint.textContent = "Введи логин."; return; }
-          grantBtn.disabled = true;
-          try { const { error } = await db.rpc("vachat_set_admin", { p_username: name, p_enabled: true }); if (error) throw error; adminInput.value=""; adminHint.textContent = `Права администратора выданы: ${name}`; await renderAdmins(); }
-          catch(err) { adminHint.textContent = "Не удалось выдать права: " + readableError(err); }
-          finally { grantBtn.disabled=false; }
-        });
-        const adminList = makeElement("div", "settings-admin-list");
-        async function renderAdmins() {
-          adminList.replaceChildren(makeElement("p", "settings-about-text", "Загрузка списка…"));
-          const { data, error } = await db.rpc("vachat_list_admins");
-          if (error) { adminList.replaceChildren(makeElement("p", "settings-about-text", "Ошибка загрузки: " + readableError(error))); return; }
-          adminList.replaceChildren();
-          (data || []).forEach(admin => {
-            const row = makeElement("div", "settings-row");
-            row.append(makeElement("strong", "settings-admin-name", admin.username));
-            const remove = makeButton("Снять", "secondary-btn", async () => {
-              remove.disabled=true;
-              const { error: revokeError } = await db.rpc("vachat_set_admin", { p_username: admin.username, p_enabled: false });
-              if (revokeError) { adminHint.textContent = "Ошибка: " + readableError(revokeError); remove.disabled=false; return; }
-              await renderAdmins();
-            });
-            row.append(remove); adminList.append(row);
-          });
-          if (!(data || []).length) adminList.append(makeElement("p", "settings-about-text", "Администраторов пока нет."));
-        }
-        adminActions.append(grantBtn); adminSection.append(adminHint, adminInput, adminActions, adminList);
-        content.append(adminSection); await renderAdmins();
-      }
-    } catch (adminUiError) { console.warn("Admin panel unavailable:", adminUiError); }
 
     const aboutSection = makeElement("section", "settings-section");
     aboutSection.append(makeElement("h3", "settings-section-title", "О приложении"));
@@ -2392,6 +2430,7 @@ async function showMessenger() {
         personRow.append(button);
         if (currentProfile.role === "teacher" && person.role === "student") {
           personRow.append(makeButton("Вызвать", "teacher-call-mini-btn", () => openCreateCallModal(person)));
+          personRow.append(makeButton("Убрать", "teacher-call-mini-btn teacher-remove-btn", () => removeStudentFromClass(person)));
         }
         return personRow;
       }));
@@ -2422,6 +2461,19 @@ async function showMessenger() {
     const { data, error: e } = await db.from("profiles").select("id, username, avatar_path, role").in("id", ids).order("username");
     if (e) throw e;
     classmates = data || [];
+  }
+
+  async function removeStudentFromClass(person) {
+    if (!confirm(`Убрать «${person.username}» из класса ${currentClass.name}?\n\nУченик сразу потеряет доступ к чатам класса и выйдет из его групп. Вернуться он сможет только с паролем класса.`)) return;
+    const { error } = await db.rpc("teacher_remove_student", { p_class: String(currentClass.id), p_user: person.id });
+    if (error) { status.textContent = "Не удалось убрать ученика: " + readableError(error); return; }
+    try {
+      await loadClassmates();
+      await loadCustomChats();
+      if (selectedPerson?.id === person.id) await switchTab("class");
+      await refreshSidebar();
+    } catch (err) { console.warn(err); }
+    status.textContent = `«${person.username}» убран из класса.`;
   }
 
   async function loadCustomChats() {
@@ -2493,56 +2545,219 @@ async function showMessenger() {
   }
 
 
-  function createAudioMessagePlayer(url) {
-    const wrap = makeElement("div", "va-audio-message");
+  const AUDIO_RATES = [1, 1.5, 2];
+  const livePlayers = new Set();
+
+  function createAudioMessagePlayer(url, path = "") {
+    livePlayers.forEach(p => { if (!p.wrap.isConnected) p.destroy(); });
+
+    const fileName = getStoredFileName(path);
+    const isVoice = !path || /^voice-/i.test(fileName);
+    const hintMatch = fileName.match(/-(\d{1,5})s\.[a-z0-9]+$/i);
+    const hintDuration = hintMatch ? Number(hintMatch[1]) : 0;
+    const BARS = 30;
+
+    const wrap = makeElement("div", "va-audio-message" + (isVoice ? "" : " is-file"));
     const audio = document.createElement("audio");
-    audio.src = url;
-    audio.preload = "metadata";
     audio.className = "va-audio-element";
-    audio.setAttribute("aria-label", "Голосовое сообщение");
-    const play = makeButton("", "va-audio-play", () => {
-      if (audio.paused) {
-        document.querySelectorAll(".va-audio-element").forEach(other => {
-          if (other !== audio) other.pause();
-        });
-        audio.play().catch(() => {});
-      } else audio.pause();
-    });
-    play.innerHTML = ICONS.play;
-    play.setAttribute("aria-label", "Воспроизвести голосовое");
-    const wave = makeElement("button", "va-audio-wave");
-    wave.type = "button";
-    wave.setAttribute("aria-label", "Перемотка голосового сообщения");
-    for (let i = 0; i <  30; i++) {
-      const bar = makeElement("span", "va-audio-bar");
-      bar.style.setProperty("--bar-height", (18 + ((i * 17 + 11) % 25)) + "%");
-      wave.append(bar);
-    }
-    const time = makeElement("span", "va-audio-time", "0:00");
+    audio.preload = "none";
+    audio.playsInline = true;
+    audio.setAttribute("aria-label", isVoice ? "Голосовое сообщение" : fileName);
+
+    let objectUrl = null, loadPromise = null, failed = false, pendingSeek = null, durFix = null;
+    let rate = AUDIO_RATES.includes(Number(localStorage.getItem("vachat_audio_rate"))) ? Number(localStorage.getItem("vachat_audio_rate")) : 1;
+
     const fmt = n => {
-      if (!Number.isFinite(n)) return "0:00";
+      if (!Number.isFinite(n) || n < 0) return "0:00";
       const v = Math.floor(n);
       return Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0");
     };
-    const update = () => {
-      time.textContent = fmt(audio.currentTime) + (Number.isFinite(audio.duration) ? " / " + fmt(audio.duration) : "");
-      const ratio = audio.duration ? audio.currentTime / audio.duration : 0;
-      wave.querySelectorAll(".va-audio-bar").forEach((bar, i) => bar.classList.toggle("played", i / 30 <= ratio));
+    // у webm из MediaRecorder duration бывает Infinity — тогда берём длительность из имени файла
+    const dur = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : hintDuration);
+
+    const play = makeButton("", "va-audio-play", () => togglePlay());
+    play.innerHTML = ICONS.play;
+    play.setAttribute("aria-label", "Воспроизвести");
+
+    const wave = makeElement("div", "va-audio-wave");
+    wave.tabIndex = 0;
+    wave.setAttribute("role", "slider");
+    wave.setAttribute("aria-label", "Перемотка");
+    wave.setAttribute("aria-valuemin", "0");
+    let seed = 7;
+    for (const ch of path || url) seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+    for (let i = 0; i < BARS; i++) {
+      const bar = makeElement("span", "va-audio-bar");
+      bar.style.setProperty("--bar-height", (18 + ((i * 17 + seed) % 25) + ((i * seed) % 9)) + "%");
+      wave.append(bar);
+    }
+    const bars = [...wave.children];
+
+    const time = makeElement("span", "va-audio-time", fmt(hintDuration));
+    const speed = makeButton(rate + "×", "va-audio-speed", () => {
+      rate = AUDIO_RATES[(AUDIO_RATES.indexOf(rate) + 1) % AUDIO_RATES.length];
+      audio.playbackRate = rate;
+      speed.textContent = rate + "×";
+      try { localStorage.setItem("vachat_audio_rate", String(rate)); } catch {}
+    });
+    speed.setAttribute("aria-label", "Скорость воспроизведения");
+    const dl = makeElement("a", "va-audio-dl");
+    dl.href = url; dl.target = "_blank"; dl.rel = "noopener noreferrer";
+    dl.setAttribute("aria-label", "Открыть или скачать");
+    dl.innerHTML = ICONS.download;
+
+    if (!isVoice) wrap.append(makeElement("div", "va-audio-title", fileName));
+    wrap.append(play, wave, time, speed, dl, audio);
+
+    function update() {
+      const d = dur();
+      let cur = pendingSeek != null ? pendingSeek * d : audio.currentTime;
+      if (d && cur > d) cur = d;
+      const ratio = d ? Math.min(1, cur / d) : 0;
+      if (!failed) time.textContent = (cur > 0 || !audio.paused) ? fmt(cur) + (d ? " / " + fmt(d) : "") : fmt(d);
+      bars.forEach((bar, i) => bar.classList.toggle("played", (i + 0.5) / BARS <= ratio));
       play.innerHTML = audio.paused ? ICONS.play : ICONS.pause;
-      play.setAttribute("aria-label", audio.paused ? "Воспроизвести голосовое" : "Приостановить голосовое");
-    };
-    wave.addEventListener("click", e => {
-      if (!audio.duration) return;
-      const rect = wave.getBoundingClientRect();
-      audio.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * audio.duration;
+      play.setAttribute("aria-label", audio.paused ? "Воспроизвести" : "Пауза");
+      wave.setAttribute("aria-valuemax", String(Math.round(d)));
+      wave.setAttribute("aria-valuenow", String(Math.round(cur)));
+      wrap.classList.toggle("is-playing", !audio.paused);
+    }
+
+    function showFail() {
+      failed = true;
+      wrap.classList.add("is-error");
+      time.textContent = "Ошибка";
+      play.disabled = true;
+    }
+
+    // Качаем файл целиком и отдаём плееру blob с правильным MIME-типом:
+    // так работают и Safari, и перемотка, и «неправильный» тип от сервера.
+    function ensureLoaded() {
+      if (audio.src) return Promise.resolve();
+      if (loadPromise) return loadPromise;
+      wrap.classList.add("is-loading");
+      loadPromise = (async () => {
+        audio.preload = "metadata";
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const buf = await res.arrayBuffer();
+          objectUrl = URL.createObjectURL(new Blob([buf], { type: sniffAudioMime(buf, path) }));
+          audio.src = objectUrl;
+        } catch (err) {
+          console.warn("Audio fetch fallback:", err);
+          audio.src = url;
+        }
+        await new Promise(resolve => {
+          const done = () => { audio.removeEventListener("loadedmetadata", done); audio.removeEventListener("error", done); resolve(); };
+          audio.addEventListener("loadedmetadata", done);
+          audio.addEventListener("error", done);
+          setTimeout(done, 10000);
+        });
+        if (durFix) await durFix;
+      })().finally(() => wrap.classList.remove("is-loading"));
+      return loadPromise;
+    }
+
+    audio.addEventListener("loadedmetadata", () => {
+      if (audio.duration === Infinity && !durFix) {
+        durFix = new Promise(resolve => {
+          const fix = () => {
+            audio.removeEventListener("timeupdate", fix);
+            if (audio.currentTime > 1e6 || audio.currentTime > dur()) audio.currentTime = 0;
+            resolve(); update();
+          };
+          audio.addEventListener("timeupdate", fix);
+          audio.currentTime = 1e101;
+          setTimeout(fix, 1500); // страховка: если timeupdate не пришёл
+        });
+      }
       update();
     });
+
+    async function togglePlay() {
+      if (!audio.paused) { audio.pause(); return; }
+      document.querySelectorAll(".va-audio-element").forEach(other => { if (other !== audio) other.pause(); });
+      try {
+        await ensureLoaded();
+        if (failed || !audio.src) return;
+        if (pendingSeek != null) { audio.currentTime = pendingSeek * dur(); pendingSeek = null; }
+        audio.playbackRate = rate;
+        await audio.play();
+      } catch (err) {
+        // NotAllowedError: iOS потерял «жест» пока грузили — файл уже готов, следующий тап сыграет сразу
+        if (err && err.name !== "NotAllowedError" && err.name !== "AbortError") showFail();
+      }
+      update();
+    }
+
+    function seekTo(ratio) {
+      ratio = Math.max(0, Math.min(1, ratio));
+      const d = dur();
+      if (!d || failed) return;
+      if (!audio.src) {
+        pendingSeek = ratio;
+        update();
+        return;
+      }
+      audio.currentTime = ratio * d;
+      update();
+    }
+
+    let dragging = false;
+    const ratioOf = e => { const r = wave.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
+    wave.addEventListener("pointerdown", e => {
+      dragging = true;
+      try { wave.setPointerCapture(e.pointerId); } catch {}
+      if (e.pointerType !== "touch") seekTo(ratioOf(e));
+    });
+    wave.addEventListener("pointermove", e => { if (dragging) seekTo(ratioOf(e)); });
+    wave.addEventListener("pointerup", e => { if (dragging) { dragging = false; seekTo(ratioOf(e)); } });
+    wave.addEventListener("pointercancel", () => { dragging = false; });
+    wave.addEventListener("keydown", e => {
+      const d = dur();
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const cur = pendingSeek != null ? pendingSeek * d : audio.currentTime;
+        seekTo((cur + (e.key === "ArrowRight" ? 5 : -5)) / (d || 1));
+      } else if (e.key === "Home") { e.preventDefault(); seekTo(0); }
+      else if (e.key === "End") { e.preventDefault(); seekTo(1); }
+      else if (e.key === " " || e.key === "Enter") { e.preventDefault(); togglePlay(); }
+    });
+
     audio.addEventListener("timeupdate", update);
-    audio.addEventListener("loadedmetadata", update);
-    audio.addEventListener("play", update);
     audio.addEventListener("pause", update);
     audio.addEventListener("ended", () => { audio.currentTime = 0; update(); });
-    wrap.append(play, wave, time, audio);
+    audio.addEventListener("play", () => {
+      update();
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({ title: isVoice ? "Голосовое сообщение" : fileName, artist: "VA Chat" });
+          navigator.mediaSession.setActionHandler("play", () => audio.play());
+          navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+        } catch {}
+      }
+    });
+    audio.addEventListener("error", () => { if (audio.getAttribute("src")) showFail(); });
+
+    // голосовые подгружаем заранее, когда они появились на экране: тап по ▶ тогда срабатывает мгновенно
+    if (isVoice && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver(entries => {
+        if (entries.some(en => en.isIntersecting)) { io.disconnect(); ensureLoaded().catch(() => {}); }
+      }, { rootMargin: "200px" });
+      io.observe(wrap);
+    }
+
+    livePlayers.add({
+      wrap, audio,
+      destroy() {
+        audio.pause();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        audio.removeAttribute("src");
+        livePlayers.forEach(p => { if (p.audio === audio) livePlayers.delete(p); });
+      }
+    });
+    update();
     return wrap;
   }
 
@@ -2566,7 +2781,7 @@ async function showMessenger() {
     if (item.image_path) {
       const url = await getImageUrl(item.image_path);
       if (url && isAudioMedia(item.image_path)) {
-        bubble.append(createAudioMessagePlayer(url));
+        bubble.append(createAudioMessagePlayer(url, item.image_path));
       } else if (url && isVideoMedia(item.image_path)) {
         bubble.append(createVideoPlayer(url, "Видео в сообщении"));
       } else if (url && isImageMedia(item.image_path)) {
@@ -3283,6 +3498,58 @@ async function showMessenger() {
 
   presenceRefreshTimer = setInterval(() => { if (!document.hidden) renderPresencePanel(); }, 60 * 1000);
 
+  // Следим за составом класса: если аккаунт удалили или убрали из класса, выходим сразу,
+  // а у остальных список людей и групп обновляется без перезагрузки.
+  let lastMemberKey = null, lastGroupKey = null, watching = false;
+  const isAuthGone = err => err && (err.status === 401 || /jwt|sub claim|not authenticated/i.test(err.message || ""));
+  async function membershipTick() {
+    if (document.hidden || watching || !currentClass || !currentUser) return;
+    watching = true;
+    try {
+      const { data: rows, error } = await db.from("class_members").select("user_id").eq("class_id", currentClass.id);
+      if (error) {
+        if (isAuthGone(error)) await forceLogout("Твой аккаунт больше недоступен. Войди заново.");
+        return;
+      }
+      const ids = new Set((rows || []).map(r => r.user_id));
+      if (!ids.has(currentUser.id)) {
+        const { data: me, error: meErr } = await db.from("profiles").select("id").eq("id", currentUser.id).maybeSingle();
+        if (meErr && !isAuthGone(meErr)) return;
+        await forceLogout(me ? "Тебя убрали из класса " + currentClass.name + "." : "Твой аккаунт удалён администратором.");
+        return;
+      }
+      const memberKey = [...ids].sort().join(",");
+      if (lastMemberKey !== null && memberKey !== lastMemberKey) {
+        await loadClassmates();
+        if (selectedPerson && !classmates.some(p => p.id === selectedPerson.id)) await switchTab("class");
+        await refreshSidebar();
+      }
+      lastMemberKey = memberKey;
+
+      const { data: chats, error: chatsErr } = await db.from("custom_chats").select("id").eq("class_id", currentClass.id);
+      if (!chatsErr) {
+        const groupKey = (chats || []).map(c => c.id).sort().join(",");
+        if (lastGroupKey !== null && groupKey !== lastGroupKey) {
+          await loadCustomChats();
+          if (selectedGroup && !customChats.some(c => c.id === selectedGroup.id)) await switchTab("class");
+          await refreshSidebar();
+        }
+        lastGroupKey = groupKey;
+      }
+    } catch (err) {
+      console.warn("Проверка состава класса:", err);
+    } finally {
+      watching = false;
+    }
+  }
+  membershipTimer = setInterval(membershipTick, 15 * 1000);
+  window.__vaMembershipTick = membershipTick;
+  if (!window.__vaMembershipVis) {
+    window.__vaMembershipVis = true;
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) window.__vaMembershipTick && window.__vaMembershipTick(); });
+  }
+  membershipTick();
+
   // ------------------------------
   // REALTIME
   // ------------------------------
@@ -3389,17 +3656,248 @@ async function showMessenger() {
 }
 
 // ======================================
+// АДМИН-ПАНЕЛЬ (нужны admin_setup.sql и admin_setup_2.sql в Supabase)
+// ======================================
+
+ICONS.shield = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>';
+
+async function loadAdminFlag() {
+  if (!currentProfile) return;
+  try {
+    const { data, error } = await db.rpc("am_i_admin");
+    currentProfile.isAdmin = !error && data === true;
+  } catch (_) {
+    currentProfile.isAdmin = false;
+  }
+}
+
+async function adminRpc(name, args) {
+  const { data, error } = await db.rpc(name, args || {});
+  if (error) throw error;
+  return data;
+}
+
+function adminErrorText(err) {
+  const text = err?.message || "";
+  if (/could not find the function|does not exist|schema cache/i.test(text)) return "Админ-функции не установлены или устарели. Выполни admin_setup.sql и admin_setup_2.sql в Supabase → SQL Editor.";
+  if (/forbidden/i.test(text)) return "Нет прав администратора.";
+  return readableError(err);
+}
+
+function openAdminPanel() {
+  const content = makeElement("div", "admin-panel");
+  const tabsRow = makeElement("div", "admin-tabs");
+  const view = makeElement("div", "admin-view");
+  content.append(tabsRow, view);
+  const modal = openModal("Админ-панель", content);
+  modal.modal.classList.add("admin-modal");
+
+  const TABS = [
+    ["stats", "Обзор", renderStats],
+    ["users", "Люди", renderUsers],
+    ["classes", "Классы", renderClasses],
+    ["groups", "Группы", renderGroups],
+    ["messages", "Сообщения", renderMessages]
+  ];
+  let token = 0;
+  const tabButtons = {};
+
+  function showError(err) {
+    view.replaceChildren(makeElement("p", "admin-error", adminErrorText(err)));
+  }
+  async function openTab(key) {
+    const my = ++token;
+    Object.entries(tabButtons).forEach(([k, b]) => b.classList.toggle("active", k === key));
+    view.replaceChildren(makeElement("p", "admin-muted", "Загрузка…"));
+    const render = TABS.find(t => t[0] === key)[2];
+    try { await render(() => my === token); } catch (err) { if (my === token) showError(err); }
+  }
+  TABS.forEach(([key, label]) => {
+    const b = makeButton(label, "admin-tab", () => openTab(key));
+    tabButtons[key] = b;
+    tabsRow.append(b);
+  });
+
+  // кнопка с подтверждением и вызовом RPC; onDone вызывается после успеха
+  function dangerButton(label, confirmText, rpcName, args, onDone) {
+    const btn = makeButton(label, "admin-btn-sm danger", async () => {
+      if (!confirm(confirmText)) return;
+      btn.disabled = true;
+      try {
+        await adminRpc(rpcName, args);
+        onDone();
+      } catch (err) { alert(adminErrorText(err)); btn.disabled = false; }
+    });
+    return btn;
+  }
+
+  async function renderStats(alive) {
+    const st = await adminRpc("admin_stats");
+    if (!alive()) return;
+    const items = [
+      ["Пользователи", st.users], ["Учителя", st.teachers], ["Ученики", st.students], ["Админы", st.admins],
+      ["Классы", st.classes], ["Сообщения в классах", st.messages], ["Личные сообщения", st.private_messages], ["Сообщения в группах", st.group_messages]
+    ];
+    const grid = makeElement("div", "admin-stats");
+    items.forEach(([label, value]) => {
+      const card = makeElement("div", "admin-stat");
+      card.append(makeElement("div", "admin-stat-value", String(value ?? 0)), makeElement("div", "admin-stat-label", label));
+      grid.append(card);
+    });
+    const purge = makeButton("Удалить недорегистрированные аккаунты", "admin-btn-sm danger", async () => {
+      if (!confirm("Удалить аккаунты, у которых так и не создался профиль (старше 10 минут)? Обычно это «хвосты» неудачной регистрации.")) return;
+      purge.disabled = true;
+      try {
+        const n = await adminRpc("admin_purge_incomplete");
+        alert("Удалено аккаунтов: " + (n || 0));
+        openTab("stats");
+      } catch (err) { alert(adminErrorText(err)); purge.disabled = false; }
+    });
+    view.replaceChildren(grid, makeElement("p", "admin-muted", "Уборка мусора после неудачных регистраций:"), purge);
+  }
+
+  async function renderUsers(alive) {
+    const bar = makeElement("div", "admin-toolbar");
+    const search = makeElement("input", "admin-input");
+    search.type = "search"; search.placeholder = "Поиск по имени…"; search.maxLength = 40;
+    const filter = makeElement("select", "admin-input");
+    [["all", "Все"], ["admin", "Админы"], ["teacher", "Учителя"], ["student", "Ученики"], ["none", "Без класса"]].forEach(([v, t]) => {
+      const o = makeElement("option", "", t); o.value = v; filter.append(o);
+    });
+    bar.append(search, filter);
+    const list = makeElement("div", "admin-list");
+    view.replaceChildren(bar, list);
+    let rows = [];
+
+    function paint() {
+      const f = filter.value;
+      const shown = rows.filter(u => f === "all" || (f === "admin" ? u.is_admin : f === "none" ? !u.classes : u.role === f));
+      list.replaceChildren();
+      if (!shown.length) list.append(makeElement("p", "admin-muted", "Никого не найдено."));
+      shown.forEach(u => {
+        const row = makeElement("div", "admin-row");
+        const av = makeElement("div", "admin-avatar", initials(u.username));
+        av.style.background = `hsl(${avatarHue(u.username)} 60% 45%)`;
+        const info = makeElement("div", "admin-info");
+        const name = makeElement("div", "admin-name", u.username);
+        if (u.is_admin) name.append(makeElement("span", "admin-badge", "админ"));
+        info.append(name, makeElement("div", "admin-sub", (u.role === "teacher" ? "Учитель" : "Ученик") + " · " + (u.classes || "без класса")));
+        row.append(av, info);
+        const self = u.id === currentUser.id;
+        const actions = makeElement("div", "admin-actions");
+        const toggle = makeButton(u.is_admin ? "Снять права" : "Сделать админом", "admin-btn-sm" + (u.is_admin ? " danger" : ""), async () => {
+          if (!confirm(u.is_admin ? `Снять права админа с «${u.username}»?` : `Сделать «${u.username}» админом?`)) return;
+          toggle.disabled = true;
+          try {
+            await adminRpc("admin_set_admin", { p_user: u.id, p_make: !u.is_admin });
+            u.is_admin = !u.is_admin;
+            paint();
+          } catch (err) { alert(adminErrorText(err)); toggle.disabled = false; }
+        });
+        const del = dangerButton("Удалить",
+          `Удалить аккаунт «${u.username}» навсегда?\n\nОн сразу пропадёт из всех классов и групп, а его сообщения будут удалены. Отменить нельзя.`,
+          "admin_delete_user", { p_user: u.id },
+          () => { rows = rows.filter(x => x !== u); paint(); });
+        if (self) { toggle.disabled = true; del.disabled = true; toggle.title = del.title = "Это ты"; }
+        actions.append(toggle, del);
+        row.append(actions);
+        list.append(row);
+      });
+    }
+    async function load() {
+      try {
+        rows = (await adminRpc("admin_list_users", { p_search: search.value.trim() })) || [];
+        if (alive()) paint();
+      } catch (err) { if (alive()) showError(err); }
+    }
+    search.addEventListener("input", debounce(load, 300));
+    filter.addEventListener("change", paint);
+    await load();
+  }
+
+  async function renderClasses(alive) {
+    const rows = (await adminRpc("admin_list_classes")) || [];
+    if (!alive()) return;
+    const list = makeElement("div", "admin-list");
+    if (!rows.length) list.append(makeElement("p", "admin-muted", "Классов пока нет."));
+    rows.forEach(c => {
+      const row = makeElement("div", "admin-row");
+      const info = makeElement("div", "admin-info");
+      info.append(makeElement("div", "admin-name", c.name), makeElement("div", "admin-sub", (c.teachers ? "Учитель: " + c.teachers + " · " : "") + "участников: " + c.members));
+      row.append(info);
+      row.append(dangerButton("Удалить класс",
+        `Удалить класс «${c.name}»?\n\nУдалятся вся переписка класса, групповые чаты и вызовы. Аккаунты участников останутся, но будут без класса. Отменить нельзя.`,
+        "admin_delete_class", { p_id: String(c.id) }, () => row.remove()));
+      list.append(row);
+    });
+    view.replaceChildren(list);
+  }
+
+  async function renderGroups(alive) {
+    const rows = (await adminRpc("admin_list_groups")) || [];
+    if (!alive()) return;
+    const list = makeElement("div", "admin-list");
+    if (!rows.length) list.append(makeElement("p", "admin-muted", "Групповых чатов пока нет."));
+    rows.forEach(g => {
+      const row = makeElement("div", "admin-row");
+      const info = makeElement("div", "admin-info");
+      info.append(
+        makeElement("div", "admin-name", g.name || "(без названия)"),
+        makeElement("div", "admin-sub", (g.class_name ? "Класс " + g.class_name + " · " : "") + "участников: " + g.members + (g.creator ? " · создал " + g.creator : ""))
+      );
+      row.append(info);
+      row.append(dangerButton("Удалить",
+        `Удалить группу «${g.name}» вместе со всеми сообщениями?`,
+        "admin_delete_group", { p_id: String(g.id) }, () => row.remove()));
+      list.append(row);
+    });
+    view.replaceChildren(list);
+  }
+
+  async function renderMessages(alive) {
+    const rows = (await adminRpc("admin_recent_messages", { p_limit: 40 })) || [];
+    if (!alive()) return;
+    const list = makeElement("div", "admin-list");
+    list.append(makeElement("p", "admin-muted", "Последние сообщения в классных чатах. Удаление необратимо."));
+    if (!rows.length) list.append(makeElement("p", "admin-muted", "Сообщений пока нет."));
+    rows.forEach(m => {
+      const row = makeElement("div", "admin-row");
+      const info = makeElement("div", "admin-info");
+      const body = (m.body || "").trim();
+      info.append(
+        makeElement("div", "admin-name", (m.username || "?") + (m.class_name ? " · " + m.class_name : "")),
+        makeElement("div", "admin-msg", body ? (body.length > 160 ? body.slice(0, 160) + "…" : body) : (m.image_path ? "📎 вложение" : "(пусто)")),
+        makeElement("div", "admin-sub", new Date(m.created_at).toLocaleString("ru-RU"))
+      );
+      row.append(info);
+      row.append(dangerButton("Удалить", "Удалить это сообщение для всех?", "admin_delete_message", { p_id: String(m.id) }, () => row.remove()));
+      list.append(row);
+    });
+    view.replaceChildren(list);
+  }
+
+  openTab("stats");
+}
+
+// ======================================
 // ВЫХОД / ИНИЦИАЛИЗАЦИЯ
 // ======================================
 
 async function logout() {
   stopSnow();
   if (presenceRefreshTimer) { clearInterval(presenceRefreshTimer); presenceRefreshTimer = null; }
-  if (realtimeChannel) { await db.removeChannel(realtimeChannel); realtimeChannel = null; }
-  await db.auth.signOut();
+  if (membershipTimer) { clearInterval(membershipTimer); membershipTimer = null; }
+  if (realtimeChannel) { try { await db.removeChannel(realtimeChannel); } catch (_) {} realtimeChannel = null; }
+  try { await db.auth.signOut(); } catch (_) {}
   currentUser = null; currentProfile = null; currentClass = null;
   localStorage.removeItem("vachat_class_id");
   location.reload();
+}
+
+// выход с сообщением, которое покажется на экране входа после перезагрузки
+async function forceLogout(message) {
+  try { localStorage.setItem("vachat_notice", message); } catch (_) {}
+  await logout();
 }
 
 async function init() {
@@ -3411,7 +3909,14 @@ async function init() {
     currentUser = data.session.user;
     const { data: profile, error: profileError } = await db.from("profiles")
       .select("id, username, role, avatar_path").eq("id", currentUser.id).single();
-    if (profileError) throw profileError;
+    if (profileError) {
+      if (profileError.code === "PGRST116") {   // профиля нет: аккаунт удалён
+        try { await db.auth.signOut(); } catch (_) {}
+        showMessage("Этот аккаунт удалён. Зарегистрируйся заново.", "error");
+        return;
+      }
+      throw profileError;
+    }
     currentProfile = profile;
 
     const savedClassId = localStorage.getItem("vachat_class_id");
@@ -3451,6 +3956,10 @@ async function init() {
 }
 
 setMode("login");
+try {
+  const notice = localStorage.getItem("vachat_notice");
+  if (notice) { localStorage.removeItem("vachat_notice"); showMessage(notice, "error"); }
+} catch (_) {}
 init().finally(() => finishSplash());
 
 /* =====================================================
@@ -3979,64 +4488,4 @@ window.celebrateMessage = function () {
       launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 5);
     }, 800);
   }
-})();
-
-// Интерактивные эффекты эксклюзивной темы «А-ХАОС».
-(function initChaosThemeInteractions() {
-  let root = null;
-  let rainTimer = null;
-  const emojis = ["🤡", "✨", "💥", "🌀", "🦆", "🍕", "👾", "💜", "⚡"];
-  function burst(x, y, amount = 9) {
-    for (let i = 0; i < amount; i++) {
-      const bit = document.createElement("span");
-      bit.className = "chaos-burst-bit";
-      bit.textContent = emojis[Math.floor(Math.random() * emojis.length)];
-      bit.style.left = `${x}px`; bit.style.top = `${y}px`;
-      bit.style.setProperty("--dx", `${(Math.random() - .5) * 190}px`);
-      bit.style.setProperty("--dy", `${(Math.random() - .5) * 170}px`);
-      document.body.append(bit);
-      setTimeout(() => bit.remove(), 1050);
-    }
-  }
-  function stopRain() { if (rainTimer) clearInterval(rainTimer); rainTimer = null; }
-  function startRain() {
-    stopRain();
-    rainTimer = setInterval(() => {
-      if (document.documentElement.dataset.theme !== "chaos") return stopRain();
-      const x = 10 + Math.random() * (innerWidth - 20);
-      const bit = document.createElement("span");
-      bit.className = "chaos-rain-bit";
-      bit.textContent = emojis[Math.floor(Math.random() * emojis.length)];
-      bit.style.left = `${x}px`; bit.style.top = "-35px";
-      document.body.append(bit); setTimeout(() => bit.remove(), 4200);
-    }, 420);
-  }
-  function remove() { stopRain(); root?.remove(); root = null; }
-  function mount() {
-    if (root || document.documentElement.dataset.theme !== "chaos") return;
-    root = document.createElement("div"); root.className = "chaos-toy";
-    const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "chaos-toy-toggle";
-    toggle.textContent = "🎲"; toggle.title = "Пульт А-ХАОС"; toggle.setAttribute("aria-label", "Открыть пульт А-ХАОС");
-    const menu = document.createElement("div"); menu.className = "chaos-toy-menu"; menu.hidden = true;
-    const heading = document.createElement("b"); heading.textContent = "ПУЛЬТ А-ХАОС 🤡"; menu.append(heading);
-    const actions = [
-      ["✨ Взрыв конфетти", () => burst(innerWidth / 2, innerHeight / 2, 28)],
-      ["🌧️ Дождь из эмодзи: вкл/выкл", () => { if (rainTimer) stopRain(); else startRain(); }],
-      ["🌀 Встряхнуть чат", () => { document.querySelectorAll(".chat-message").forEach((m, i) => { m.classList.remove("chaos-shake"); void m.offsetWidth; m.classList.add("chaos-shake"); setTimeout(() => m.classList.remove("chaos-shake"), 750 + i * 12); }); }],
-      ["🎭 Случайная эмоция", () => { const e = document.createElement("div"); e.className = "chaos-big-emoji"; e.textContent = emojis[Math.floor(Math.random()*emojis.length)]; document.body.append(e); setTimeout(()=>e.remove(),1300); }]
-    ];
-    actions.forEach(([label, fn]) => { const b=document.createElement("button"); b.type="button"; b.textContent=label; b.addEventListener("click",fn); menu.append(b); });
-    toggle.addEventListener("click", () => { menu.hidden = !menu.hidden; toggle.classList.toggle("active", !menu.hidden); });
-    root.append(toggle, menu); document.body.append(root);
-  }
-  document.addEventListener("click", e => {
-    if (document.documentElement.dataset.theme !== "chaos") return;
-    if (e.target.closest(".chaos-toy")) return;
-    const msg = e.target.closest(".chat-message");
-    if (msg) { burst(e.clientX, e.clientY, 5); msg.classList.remove("chaos-shake"); void msg.offsetWidth; msg.classList.add("chaos-shake"); setTimeout(()=>msg.classList.remove("chaos-shake"),750); return; }
-    if (e.target.closest(".chat-messages")) burst(e.clientX, e.clientY, 7);
-  });
-  const observer = new MutationObserver(() => { if (document.documentElement.dataset.theme === "chaos") mount(); else remove(); });
-  observer.observe(document.documentElement, { attributes:true, attributeFilter:["data-theme"] });
-  if (document.documentElement.dataset.theme === "chaos") mount();
 })();
