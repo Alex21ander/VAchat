@@ -4057,11 +4057,6 @@ body, button, input, select, textarea { font-family: var(--app-font) !important;
   animation: brandBump 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both !important;
   will-change: transform;
 }
-@media (prefers-reduced-motion: reduce) {
-  .brand-icon.bump {
-    animation: brandBump 220ms ease-out both !important;
-  }
-}
 
 
 /* =====================================================================
@@ -4260,12 +4255,6 @@ html.va-disco body::after {
 html.va-disco body::before { animation: partyHue 3s linear infinite; }
 @keyframes partySpin { to { transform: rotate(360deg); } }
 @keyframes partyHue { to { filter: hue-rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  [data-theme="party"] .chat-message:nth-child(odd),
-  [data-theme="party"] .chat-message:nth-child(even) { transform: none; }
-  [data-theme="party"] .topbar::after, [data-theme="party"] .brand-icon, .va-disco-ball,
-  html.va-disco body::after, html.va-disco body::before { animation: none; }
-}
 
 [data-theme="party"] { --app-font: "Comic Sans MS", "Chalkboard SE", "Comic Neue", "Marker Felt", cursive, sans-serif; }
 [data-theme="party"] .va-audio-message { --audio-accent: #d946ef; --audio-soft: #fae8ff; }
@@ -4366,3 +4355,463 @@ html.va-disco body::before { animation: partyHue 3s linear infinite; }
 }
 .teacher-remove-btn { color: var(--danger); }
 .teacher-remove-btn:hover { background: var(--danger-soft); border-color: var(--danger); }
+
+
+/* =====================================================================
+   ПАКЕТ ЭФФЕКТОВ: слои тем, искры, разрез по Alt, мобильная ёлка
+   ===================================================================== */
+
+/* --- ёлка, снежки и диско-шар не мешают писать на телефонах --- */
+.va-tree { transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 220ms ease, opacity 160ms ease; }
+.va-snowpile, .va-disco-ball { transition: opacity 160ms ease; }
+@media (max-width: 820px), (pointer: coarse) {
+  .va-tree { width: 56px; height: 76px; left: 8px; bottom: calc(var(--va-safe-bottom, 0px) + 8px); }
+  .va-snowpile { right: 8px; bottom: calc(var(--va-safe-bottom, 0px) + 10px); transform: scale(0.78); transform-origin: 100% 100%; }
+  .va-disco-ball { bottom: calc(var(--va-safe-bottom, 0px) + 10px); }
+  html.va-typing .va-tree, html.va-typing .va-snowpile, html.va-typing .va-disco-ball { opacity: 0; pointer-events: none; }
+  html.va-typing .va-snowpile .va-snowball-src { pointer-events: none; }
+}
+
+/* --- общие слои --- */
+.va-fx { position: fixed; inset: 0; pointer-events: none; z-index: 9989; overflow: hidden; }
+.va-fx-spark {
+  position: fixed; z-index: 99998; pointer-events: none; line-height: 1;
+  font-size: var(--fs, 16px); color: var(--c, #fff); text-shadow: 0 0 8px currentColor;
+  animation: vaSparkFly 900ms ease-out forwards;
+}
+@keyframes vaSparkFly {
+  0%   { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--rot)) scale(1); opacity: 0; }
+}
+
+/* --- светлая: пузыри и солнечные лучи --- */
+.va-sunrays {
+  position: absolute; left: -35%; top: -70%; width: 95vmax; height: 95vmax; border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 226, 140, 0.17) 0 7deg, transparent 7deg 20deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0, transparent 62%); mask-image: radial-gradient(circle, #000 0, transparent 62%);
+  animation: vaRaysSpin 90s linear infinite;
+}
+@keyframes vaRaysSpin { to { transform: rotate(360deg); } }
+.va-bubble {
+  position: absolute; bottom: -70px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.9), rgba(125, 211, 252, 0.22) 55%, rgba(16, 185, 129, 0.1));
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  animation: vaBubbleUp var(--d) linear var(--dl) infinite;
+}
+@keyframes vaBubbleUp {
+  0%   { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  10%  { opacity: 0.75; }
+  50%  { transform: translate3d(var(--dr), -55vh, 0) scale(1); }
+  100% { transform: translate3d(calc(var(--dr) * -1), -118vh, 0) scale(1.1); opacity: 0; }
+}
+
+/* --- тёмная: прожектор за курсором и падающие звёзды --- */
+.va-spot {
+  position: absolute; inset: 0;
+  background: radial-gradient(360px circle at var(--mx, -400px) var(--my, -400px), rgba(34, 211, 238, 0.13), transparent 62%);
+}
+.va-shooting {
+  position: absolute; left: var(--x); top: var(--y); width: 150px; height: 2px; border-radius: 2px; opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 70%, #a5f3fc);
+  filter: drop-shadow(0 0 6px #67e8f9);
+  animation: vaShoot 1.1s ease-out forwards;
+}
+@keyframes vaShoot {
+  0%   { opacity: 0; transform: translate3d(0, 0, 0) rotate(var(--a)); }
+  12%  { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--tx), var(--ty), 0) rotate(var(--a)); }
+}
+
+/* --- новогодняя: северное сияние --- */
+.va-aurora {
+  position: absolute; left: -10%; right: -10%; top: -12%; height: 44%; opacity: 0.38;
+  background: linear-gradient(100deg, transparent 4%, rgba(52, 211, 153, 0.4) 25%, rgba(56, 189, 248, 0.45) 46%, rgba(167, 139, 250, 0.4) 66%, transparent 92%);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent);
+  transform-origin: 50% 0;
+  animation: vaAuroraWave 9s ease-in-out infinite alternate;
+}
+.va-aurora.b { opacity: 0.26; top: -6%; animation-duration: 13s; animation-direction: alternate-reverse; }
+@keyframes vaAuroraWave {
+  0%   { transform: skewX(-9deg) scaleY(0.9) translateX(-3%); }
+  100% { transform: skewX(11deg) scaleY(1.18) translateX(4%); }
+}
+
+/* --- ретро: плёночное зерно, бегущая строка развёртки, загрузка --- */
+.va-grain {
+  position: absolute; inset: -50%; opacity: 0.1;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .16 0 0 0 0 .08 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: vaGrain 0.9s steps(6) infinite;
+}
+@keyframes vaGrain {
+  0% { transform: translate(0, 0); } 20% { transform: translate(-4%, 3%); } 40% { transform: translate(3%, -5%); }
+  60% { transform: translate(-6%, -2%); } 80% { transform: translate(5%, 4%); } 100% { transform: translate(0, 0); }
+}
+.va-crt-band {
+  position: absolute; left: 0; right: 0; top: -22vh; height: 18vh;
+  background: linear-gradient(to bottom, transparent, rgba(255, 235, 200, 0.08) 50%, transparent);
+  animation: vaCrtRoll 7s linear infinite;
+}
+@keyframes vaCrtRoll { to { transform: translateY(135vh); } }
+.va-retro-boot {
+  position: fixed; inset: 0; z-index: 100001; background: #120a06; color: #fbbf24;
+  font: 600 15px/1.8 "Courier New", ui-monospace, monospace; padding: 9vh 7vw;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
+  animation: vaBootOut 0.4s ease 1.4s forwards;
+}
+.va-retro-boot span {
+  display: block; overflow: hidden; width: 0; white-space: nowrap;
+  animation: vaTypeLine 0.55s steps(30, end) forwards;
+}
+.va-retro-boot span:nth-child(2) { animation-delay: 0.35s; }
+.va-retro-boot span:nth-child(3) { animation-delay: 0.7s; }
+.va-retro-boot span:nth-child(4) { animation-delay: 1.05s; }
+.va-retro-boot::after { content: "█"; animation: vaBlink 0.6s steps(2) infinite; }
+@keyframes vaTypeLine { to { width: 34ch; } }
+@keyframes vaBootOut { to { opacity: 0; visibility: hidden; } }
+@keyframes vaBlink { 50% { opacity: 0; } }
+
+/* --- вечеринка: конфетти, лазеры, воздушные шары --- */
+.va-cf {
+  position: absolute; top: -20px; left: var(--x); width: var(--w); height: calc(var(--w) * 1.6);
+  background: var(--c); opacity: 0.85; border-radius: 1px;
+  animation: vaCfFall var(--d) linear var(--dl) infinite;
+}
+@keyframes vaCfFall {
+  0%   { transform: translate3d(0, -6vh, 0) rotate3d(1, 1, 0, 0deg); }
+  100% { transform: translate3d(var(--dr), 108vh, 0) rotate3d(1, 1, 0, var(--rot)); }
+}
+.va-laser {
+  position: absolute; top: -2vh; height: 3px; width: 150vmax; opacity: 0.55; mix-blend-mode: screen;
+  box-shadow: 0 0 14px 2px currentColor;
+  animation: vaLaserSweep 4.2s ease-in-out infinite alternate;
+}
+.va-laser.l0 { left: -2vw; color: #ff2d95; background: linear-gradient(90deg, currentColor, transparent 75%); transform-origin: 0 50%; --a0: 8deg; --a1: 70deg; }
+.va-laser.l1 { right: -2vw; color: #22d3ee; background: linear-gradient(270deg, currentColor, transparent 75%); transform-origin: 100% 50%; --a0: -8deg; --a1: -70deg; animation-duration: 5.3s; }
+.va-laser.l2 { left: -2vw; color: #fbbf24; background: linear-gradient(90deg, currentColor, transparent 75%); transform-origin: 0 50%; --a0: 55deg; --a1: 15deg; animation-duration: 6.1s; }
+.va-laser.l3 { right: -2vw; color: #a78bfa; background: linear-gradient(270deg, currentColor, transparent 75%); transform-origin: 100% 50%; --a0: -50deg; --a1: -12deg; animation-duration: 3.7s; }
+@keyframes vaLaserSweep { from { transform: rotate(var(--a0)); } to { transform: rotate(var(--a1)); } }
+.va-balloon {
+  position: absolute; bottom: -80px; left: var(--x); font-size: var(--s); line-height: 1;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25));
+  animation: vaBalloonUp var(--d) ease-in forwards;
+}
+@keyframes vaBalloonUp {
+  0%   { transform: translate(0, 0) rotate(-4deg); }
+  25%  { transform: translate(22px, -30vh) rotate(5deg); }
+  50%  { transform: translate(-22px, -62vh) rotate(-5deg); }
+  75%  { transform: translate(22px, -92vh) rotate(5deg); }
+  100% { transform: translate(0, -128vh) rotate(-3deg); }
+}
+[data-theme="party"] .chat-messages {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(244, 114, 182, 0.22) 2px, transparent 2.6px),
+    radial-gradient(circle at 65% 70%, rgba(34, 211, 238, 0.22) 2px, transparent 2.6px),
+    radial-gradient(circle at 85% 20%, rgba(251, 191, 36, 0.26) 2px, transparent 2.6px),
+    radial-gradient(circle at 40% 90%, rgba(167, 139, 250, 0.24) 2px, transparent 2.6px);
+  background-size: 52px 52px, 64px 64px, 76px 76px, 58px 58px;
+}
+[data-theme="party"] .send-btn, [data-theme="party"] .submit-btn {
+  background: linear-gradient(135deg, #f472b6, #fbbf24 35%, #4ade80 65%, #22d3ee);
+  box-shadow: 0 6px 18px rgba(244, 114, 182, 0.5);
+}
+[data-theme="party"] .brand-icon::after {
+  box-shadow: inset 0 0 14px rgba(251, 191, 36, 0.9); animation: vaIconGlow 1.2s ease-in-out infinite alternate;
+}
+
+/* --- ретро: дополнительные «железные» детали --- */
+[data-theme="retro"] ::selection { background: #6f4520; color: #f6ecd9; }
+[data-theme="retro"] h1, [data-theme="retro"] .brand-title { text-shadow: 2px 0 rgba(217, 130, 43, 0.55), -2px 0 rgba(139, 90, 43, 0.5); }
+[data-theme="retro"] .composer textarea { caret-color: #6f4520; caret-shape: block; }
+[data-theme="retro"] ::-webkit-scrollbar { width: 12px; height: 12px; }
+[data-theme="retro"] ::-webkit-scrollbar-track { background: #e5d2ae; }
+[data-theme="retro"] ::-webkit-scrollbar-thumb { background: #8b5a2b; border: 2px solid #e5d2ae; border-radius: 0; }
+
+/* --- каждое новое сообщение появляется по-своему --- */
+[data-theme="light"] .chat-messages:not(.no-anim) .chat-message { animation: vaLightIn 480ms var(--bounce) both; }
+@keyframes vaLightIn { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+[data-theme="dark"] .chat-messages:not(.no-anim) .chat-message { animation: vaDarkIn 560ms var(--ease) both; }
+@keyframes vaDarkIn {
+  0%   { opacity: 0; filter: blur(6px) brightness(2.2); transform: translateY(8px) scale(0.97); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+[data-theme="newyear"] .chat-messages:not(.no-anim) .chat-message { animation: vaNyIn 600ms var(--bounce) both; transform-origin: 50% 0; }
+@keyframes vaNyIn {
+  0%   { opacity: 0; transform: translateY(-26px) rotate(-3deg); }
+  60%  { opacity: 1; transform: translateY(4px) rotate(1deg); }
+  100% { transform: none; }
+}
+[data-theme="retro"] .chat-messages:not(.no-anim) .chat-message { animation: vaTypeIn 420ms steps(10, end) backwards; }
+@keyframes vaTypeIn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+[data-theme="party"] .chat-messages:not(.no-anim) .chat-message { animation: vaPartyPop 560ms cubic-bezier(0.34, 1.8, 0.5, 1) backwards; }
+@keyframes vaPartyPop {
+  0%   { opacity: 0; transform: scale(0.2) rotate(-12deg); }
+  60%  { opacity: 1; transform: scale(1.12) rotate(3deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+/* =====================================================================
+   РАЗРЕЗ МЕССЕНДЖЕРА (правый Alt)
+   ===================================================================== */
+.va-slice { position: fixed; inset: 0; z-index: 10060; overflow: hidden; }
+.va-slice-gap {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 50% 50%, var(--bolt-glow) 0%, #05060a 62%);
+  animation: vaGapPulse 0.16s steps(2) infinite alternate;
+}
+@keyframes vaGapPulse { from { filter: brightness(0.8); } to { filter: brightness(1.35); } }
+.va-slice-half { position: absolute; inset: 0; will-change: transform; }
+.va-slice-clip { position: absolute; inset: 0; overflow: hidden; }
+.va-slice-clone { pointer-events: none; }
+.va-slice-edge, .va-slice-arcs, .va-slice-bolt { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.va-slice-edge polyline, .va-slice-bolt path, .va-slice-arcs path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.va-slice-edge polyline { stroke: var(--bolt); stroke-width: 3; filter: drop-shadow(0 0 5px var(--bolt)) drop-shadow(0 0 12px var(--bolt)); }
+.va-slice-bolt path.main { stroke: #fff; stroke-width: 4.5; filter: drop-shadow(0 0 6px var(--bolt)) drop-shadow(0 0 16px var(--bolt)); }
+.va-slice-bolt path.branch { stroke: #fff; stroke-width: 2.2; filter: drop-shadow(0 0 6px var(--bolt)); }
+.va-slice-arcs path { stroke: #fff; stroke-width: 1.8; filter: drop-shadow(0 0 4px var(--bolt)) drop-shadow(0 0 10px var(--bolt)); }
+.va-slice-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+
+
+/* =====================================================================
+   СЕКРЕТНАЯ ТЕМА VOID И КИНОШНЫЙ ЭФФЕКТ РАЗРУШЕНИЯ (только десктоп)
+   ===================================================================== */
+[data-theme="void"] {
+  color-scheme: dark;
+  --primary: #a78bfa; --primary-strong: #8b5cf6; --primary-soft: #241b3d;
+  --primary-glow: rgba(139,92,246,.42); --accent: #22d3ee; --accent-soft: #102b38;
+  --success: #a78bfa; --success-soft: #241b3d; --danger: #fb7185; --danger-soft: #3b1725;
+  --warning: #c4b5fd; --surface: #090910; --surface-2: #10101d; --surface-3: #19192b;
+  --surface-glass: rgba(9,9,16,.92); --text: #eeeaff; --text-2: #aaa5c5; --text-3: #706b8d;
+  --border: #29243d; --border-strong: #40365f; --chat-bg: #07070d;
+  --chat-pattern: rgba(167,139,250,.10);
+  --gradient-brand: linear-gradient(135deg,#17132b,#08080f 58%,#111b2b);
+  --gradient-brand-soft: radial-gradient(ellipse at 50% 0%,#201638 0%,#090910 52%,#050509 100%);
+  --shadow-primary: 0 0 24px rgba(139,92,246,.28);
+  --app-font: "Trebuchet MS", "Segoe UI", sans-serif;
+}
+[data-theme="void"] body { background: var(--gradient-brand-soft); }
+[data-theme="void"] body::before {
+  background: radial-gradient(circle at 18% 22%,rgba(139,92,246,.18),transparent 38%),
+              radial-gradient(circle at 82% 72%,rgba(34,211,238,.10),transparent 42%),
+              radial-gradient(circle at 50% 50%,rgba(255,255,255,.025),transparent 65%);
+  animation: vaVoidNebula 18s ease-in-out infinite alternate;
+}
+@keyframes vaVoidNebula { to { transform: scale(1.16) rotate(-5deg); filter: hue-rotate(25deg); } }
+[data-theme="void"] .chat-messages { background-image: linear-gradient(rgba(167,139,250,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(167,139,250,.035) 1px,transparent 1px); background-size: 34px 34px; }
+[data-theme="void"] .brand-icon, [data-theme="void"] .send-btn, [data-theme="void"] .submit-btn { box-shadow: 0 0 18px rgba(139,92,246,.28),0 0 42px rgba(34,211,238,.10); }
+[data-theme="void"] .chat-message { border-color: rgba(167,139,250,.18); box-shadow: 0 5px 22px rgba(0,0,0,.24); }
+[data-theme="void"] ::selection { background: #8b5cf6; color: #fff; }
+.fx-void { background: radial-gradient(ellipse at 50% 50%,rgba(20,16,38,.10),transparent 72%); }
+.va-void-star { position:absolute; left:var(--x); top:var(--y); width:2px; height:2px; border-radius:50%; background:#d8ccff; box-shadow:0 0 8px 2px rgba(167,139,250,.65); animation:vaVoidTwinkle var(--d) ease-in-out var(--dl) infinite alternate; }
+@keyframes vaVoidTwinkle { from { opacity:.15; transform:scale(.6); } to { opacity:.95; transform:scale(1.8); } }
+.va-arrow-shake { animation: vaArrowShake 210ms cubic-bezier(.36,.07,.19,.97); }
+@keyframes vaArrowShake { 0%,100%{transform:translate3d(0,0,0)} 20%{transform:translate3d(-2px,1px,0)} 40%{transform:translate3d(2px,-1px,0)} 60%{transform:translate3d(-1px,-1px,0)} 80%{transform:translate3d(1px,1px,0)} }
+.va-void-collapse { position:fixed; inset:0; z-index:100500; display:grid; place-items:center; overflow:hidden; background:radial-gradient(circle at 50% 48%,#17102c 0%,#050509 48%,#000 100%); pointer-events:none; opacity:0; }
+.va-void-core { display:flex; align-items:center; gap:4px; color:#f4efff; font-size:clamp(70px,18vw,180px); font-weight:900; letter-spacing:-.12em; text-shadow:0 0 18px #a78bfa,0 0 55px #7c3aed,0 0 100px #22d3ee; animation:vaVoidCore 1.2s ease-in-out infinite alternate; }
+.va-void-core span:last-of-type { color:#a5f3fc; }
+.va-void-core small { position:absolute; margin-top:190px; font-size:11px; letter-spacing:.42em; color:#b9a9ed; }
+@keyframes vaVoidCore { from { transform:scale(.82); filter:brightness(.7); } to { transform:scale(1.08); filter:brightness(1.7); } }
+.va-void-toast { position:fixed; z-index:100600; left:50%; bottom:26px; transform:translateX(-50%); padding:12px 18px; border:1px solid rgba(167,139,250,.5); border-radius:14px; background:rgba(10,8,20,.94); color:#e9ddff; box-shadow:0 0 28px rgba(139,92,246,.25); font:700 12px/1.3 var(--app-font); letter-spacing:.08em; animation:vaVoidToast 4.2s ease both; pointer-events:none; }
+@keyframes vaVoidToast { 0%{opacity:0; transform:translate(-50%,12px)} 12%,82%{opacity:1;transform:translate(-50%,0)} 100%{opacity:0;transform:translate(-50%,-8px)} }
+.va-void-cursor { position:fixed; z-index:100400; width:4px; height:4px; border-radius:50%; pointer-events:none; background:#c4b5fd; box-shadow:0 0 8px 3px #8b5cf6; animation:vaVoidDot .7s ease-out forwards; }
+@keyframes vaVoidDot { to { opacity:0; transform:scale(0) translateY(-12px); } }
+.va-void-click { position:fixed; z-index:100400; width:10px; height:10px; border:2px solid #c4b5fd; border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; animation:vaVoidRing .8s ease-out forwards; box-shadow:0 0 14px #8b5cf6; }
+@keyframes vaVoidRing { to { width:90px; height:90px; opacity:0; border-width:1px; } }
+@media (max-width:820px), (pointer:coarse) { .va-arrow-shake,.va-void-collapse,.va-void-cursor,.va-void-click { display:none !important; } }
+@media (prefers-reduced-motion:reduce) { .va-arrow-shake { animation:none; } .va-void-star { animation:none; } }
+
+/* Секретная последовательность: повторные клики по тёмной теме затемняют экран. */
+.va-dark-secret-veil {
+  position: fixed; inset: 0; z-index: 100300; pointer-events: none;
+  background: #000; opacity: var(--dark-depth, .2);
+  transition: opacity 420ms ease, background 420ms ease;
+}
+.va-dark-secret-veil.flash {
+  opacity: 1; background: #fff;
+  animation: vaDarkSecretFlash 720ms ease-out forwards;
+}
+@keyframes vaDarkSecretFlash {
+  0% { opacity: .15; background: #080510; }
+  28% { opacity: 1; background: #fff; }
+  52% { opacity: .98; background: #a78bfa; }
+  100% { opacity: 1; background: #050509; }
+}
+
+
+/* VOID boot sequence — terminal-style activation, inspired by the Retro startup. */
+.va-void-boot {
+  position: fixed; inset: 0; z-index: 100700; overflow: hidden;
+  padding: 9vh 7vw; box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 45%, #17102b 0%, #07060e 58%, #000 100%);
+  color: #c4b5fd; font: 700 14px/1.9 "Courier New", ui-monospace, monospace;
+  letter-spacing: .045em; text-shadow: 0 0 8px rgba(167,139,250,.9), 0 0 22px rgba(124,58,237,.55);
+  animation: vaVoidBootOut .55s ease 1.65s forwards;
+}
+.va-void-boot::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(167,139,250,.055) 4px);
+  animation: vaVoidScan 1.1s linear infinite;
+}
+.va-void-boot::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
+  border-radius: 50%; background: #fff; box-shadow: 0 0 25px 12px #a78bfa, 0 0 90px 35px #6d28d9;
+  transform: translate(-50%,-50%); opacity: 0; animation: vaVoidFlash .8s ease-out .9s both;
+}
+.va-void-boot span {
+  position: relative; z-index: 1; display: block; width: 0; overflow: hidden;
+  white-space: nowrap; animation: vaVoidType .48s steps(34,end) forwards;
+}
+.va-void-boot span:nth-child(2) { animation-delay: .32s; }
+.va-void-boot span:nth-child(3) { animation-delay: .64s; }
+.va-void-boot span:nth-child(4) { animation-delay: .96s; }
+@keyframes vaVoidType { to { width: 38ch; } }
+@keyframes vaVoidBootOut { to { opacity: 0; visibility: hidden; } }
+@keyframes vaVoidScan { to { transform: translateY(8px); } }
+@keyframes vaVoidFlash { 0% { opacity:0; transform:translate(-50%,-50%) scale(.2); } 25% { opacity:1; transform:translate(-50%,-50%) scale(2.5); } 100% { opacity:0; transform:translate(-50%,-50%) scale(30); } }
+@media (prefers-reduced-motion: reduce) { .va-void-boot, .va-void-boot::before, .va-void-boot::after, .va-void-boot span { animation-duration: .01ms !important; animation-delay: 0ms !important; } }
+
+/* Плавное включение тем: каждая палитра получает собственный характер. */
+.va-theme-boot {
+  --boot-a: rgba(255,255,255,.28);
+  --boot-b: rgba(255,255,255,.08);
+  position: fixed; inset: 0; z-index: 100700; pointer-events: none;
+  display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 50% 50%, var(--boot-a), transparent 58%);
+  animation: vaThemeBootFade 1.02s ease-out forwards;
+}
+.va-theme-boot::before, .va-theme-boot::after {
+  content: ""; position: absolute; left: 50%; top: 50%; border-radius: 50%;
+  transform: translate(-50%,-50%); pointer-events: none;
+}
+.va-theme-boot::before {
+  width: 18vmax; height: 18vmax; border: 1px solid var(--boot-a);
+  box-shadow: 0 0 45px var(--boot-b), inset 0 0 45px var(--boot-b);
+  animation: vaThemeBootRing .82s cubic-bezier(.16,.7,.25,1) both;
+}
+.va-theme-boot::after {
+  width: 5px; height: 5px; background: var(--boot-a);
+  box-shadow: 0 0 22px 8px var(--boot-a); animation: vaThemeBootPulse .5s ease-out both;
+}
+.va-theme-boot-core { width: min(70vw,520px); height: 1px; background: linear-gradient(90deg,transparent,var(--boot-a),transparent); box-shadow: 0 0 24px 4px var(--boot-b); animation: vaThemeBootLine .72s ease-out both; }
+.va-theme-boot-light { --boot-a: rgba(251,191,36,.55); --boot-b: rgba(250,204,21,.18); background: radial-gradient(circle,rgba(255,248,220,.18),transparent 65%); }
+.va-theme-boot-dark { --boot-a: rgba(34,211,238,.36); --boot-b: rgba(34,211,238,.12); background: radial-gradient(circle,rgba(3,12,24,.24),transparent 68%); }
+.va-theme-boot-newyear { --boot-a: rgba(147,197,253,.5); --boot-b: rgba(191,219,254,.18); background: radial-gradient(circle,rgba(30,64,100,.18),transparent 65%); }
+.va-theme-boot-party { --boot-a: rgba(244,114,182,.58); --boot-b: rgba(34,211,238,.2); background: radial-gradient(circle,rgba(244,114,182,.16),transparent 65%); }
+.va-theme-boot-void {
+  --boot-a: rgba(139,92,246,.22); --boot-b: rgba(76,29,149,.10);
+  background: radial-gradient(circle at 50% 50%,rgba(18,12,31,.38),rgba(0,0,0,.92) 72%,#000 100%);
+}
+.va-theme-boot-void::before { width: 12vmax; height: 12vmax; border-color: rgba(139,92,246,.18); box-shadow: 0 0 30px rgba(76,29,149,.12); }
+.va-theme-boot-void::after { width: 3px; height: 3px; background: #8b5cf6; box-shadow: 0 0 12px 4px rgba(109,40,217,.3); }
+.va-theme-boot-void .va-theme-boot-core { background: linear-gradient(90deg,transparent,rgba(139,92,246,.28),transparent); box-shadow: 0 0 12px rgba(76,29,149,.12); }
+@keyframes vaThemeBootFade { 0%{opacity:0} 18%{opacity:1} 72%{opacity:.82} 100%{opacity:0} }
+@keyframes vaThemeBootRing { 0%{opacity:0; transform:translate(-50%,-50%) scale(.12)} 28%{opacity:.85} 100%{opacity:0; transform:translate(-50%,-50%) scale(5.5)} }
+@keyframes vaThemeBootPulse { 0%{opacity:0; transform:translate(-50%,-50%) scale(.2)} 35%{opacity:.75} 100%{opacity:0; transform:translate(-50%,-50%) scale(3.2)} }
+@keyframes vaThemeBootLine { 0%{opacity:0; transform:scaleX(.04)} 35%{opacity:1} 100%{opacity:0; transform:scaleX(1.35)} }
+@media (prefers-reduced-motion: reduce) { .va-theme-boot, .va-theme-boot::before, .va-theme-boot::after, .va-theme-boot-core { animation-duration:.01ms !important; } }
+
+/* VOID — почти абсолютный чёрный, фиолетовый только в тонких акцентах. */
+[data-theme="void"] {
+  --surface: #030305; --surface-2: #07070b; --surface-3: #0b0a11;
+  --surface-glass: rgba(3,3,5,.97); --chat-bg: #020203;
+  --text: #e8e4f2; --text-2: #9993aa; --text-3: #625d70;
+  --border: #17131f; --border-strong: #282033;
+  --gradient-brand: linear-gradient(135deg,#08060d,#020203 65%,#08050d);
+  --gradient-brand-soft: radial-gradient(ellipse at 50% 0%,#090610 0%,#020203 58%,#000 100%);
+  --primary-glow: rgba(109,40,217,.16); --shadow-primary: 0 0 16px rgba(109,40,217,.12);
+}
+[data-theme="void"] body::before {
+  background: radial-gradient(circle at 18% 22%,rgba(76,29,149,.07),transparent 38%),
+              radial-gradient(circle at 82% 72%,rgba(34,211,238,.025),transparent 42%);
+}
+
+
+/* ============================================
+   NICKNAMES: COLORS, MOTION AND ADMIN IDENTITY
+   ============================================ */
+.va-nickname { display:inline-block; font-weight:750; letter-spacing:-.01em; }
+.nick-emerald { color:#10b981; }
+.nick-cyan { color:#06b6d4; }
+.nick-pink { color:#ec4899; }
+.nick-gold { color:#eab308; }
+.nick-violet { color:#a78bfa; }
+.nick-rainbow {
+  color:transparent;
+  background:linear-gradient(90deg,#ff4d6d,#f59e0b,#22c55e,#06b6d4,#8b5cf6,#ec4899,#ff4d6d);
+  background-size:250% 100%;
+  background-clip:text;
+  -webkit-background-clip:text;
+}
+.nick-glow { animation:vaNickGlow 2.2s ease-in-out infinite; }
+.nick-pulse { animation:vaNickPulse 1.8s ease-in-out infinite; }
+.nick-shimmer { animation:vaNickShimmer 2.8s linear infinite; }
+.nick-admin-legend {
+  color:#fff2b0;
+  font-weight:950;
+  letter-spacing:.025em;
+  text-shadow:0 0 5px #fff,0 0 12px #fbbf24,0 0 24px rgba(245,158,11,.95);
+  background:linear-gradient(100deg,#fff6c7,#fbbf24 35%,#fff 52%,#d97706 75%,#fff0a6);
+  background-size:220% 100%;
+  background-clip:text;
+  -webkit-background-clip:text;
+  animation:vaAdminCrown 3s ease-in-out infinite;
+}
+.user-identity-nick { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nickname-preview-card {
+  display:flex; flex-direction:column; gap:7px; padding:14px; margin-bottom:12px;
+  border:1px solid var(--border); border-radius:14px; background:var(--surface-2);
+}
+.nickname-preview-caption,.nickname-field-label { color:var(--text-2); font-size:12px; font-weight:700; }
+.nickname-select {
+  width:100%; min-height:42px; margin:5px 0 12px; padding:9px 12px;
+  border:1px solid var(--border-strong); border-radius:11px;
+  color:var(--text); background:var(--surface); outline:none;
+}
+.nickname-save-btn { width:100%; margin-top:4px; }
+.admin-nick-note { color:#fbbf24; font-size:12px; font-weight:700; margin-top:5px; }
+@keyframes vaNickGlow { 0%,100%{filter:drop-shadow(0 0 1px currentColor)}50%{filter:drop-shadow(0 0 7px currentColor)} }
+@keyframes vaNickPulse { 0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.055);opacity:.82} }
+@keyframes vaNickShimmer { from{background-position:100% 50%}to{background-position:-150% 50%} }
+@keyframes vaAdminCrown { 0%,100%{background-position:0 50%;filter:drop-shadow(0 0 4px rgba(245,158,11,.6))}50%{background-position:100% 50%;filter:drop-shadow(0 0 11px rgba(255,215,90,.95))} }
+
+/* ============================================
+   ADMIN FUN PANEL AND REMOTE SHAKE
+   ============================================ */
+.admin-modal .va-modal-header { background:linear-gradient(115deg,#17132e,#31205d 55%,#5b2ca0); color:#fff; }
+.admin-modal .va-modal-header * { color:inherit; }
+.admin-tabs .admin-tab:last-child { border-color:rgba(167,139,250,.5); }
+.admin-fun-card {
+  display:flex; flex-direction:column; align-items:center; gap:12px;
+  padding:24px 18px; text-align:center; border-radius:18px;
+  border:1px solid rgba(139,92,246,.3);
+  background:radial-gradient(circle at 50% 0,rgba(139,92,246,.16),transparent 65%),var(--surface-2);
+}
+.admin-fun-icon { display:grid; place-items:center; width:62px; height:62px; border-radius:20px; font-size:30px; background:rgba(139,92,246,.16); box-shadow:0 0 30px rgba(139,92,246,.2); }
+.admin-fun-card h3 { font-size:19px; font-weight:900; }
+.admin-fun-card .admin-muted { max-width:430px; line-height:1.55; }
+.admin-fun-shake {
+  width:100%; max-width:360px; min-height:52px; border:0; border-radius:14px;
+  color:#fff; font:800 15px var(--app-font); cursor:pointer;
+  background:linear-gradient(110deg,#6d28d9,#9333ea,#4f46e5);
+  box-shadow:0 8px 26px rgba(124,58,237,.3); transition:transform .18s ease,filter .18s ease;
+}
+.admin-fun-shake:hover { transform:translateY(-2px); filter:brightness(1.12); }
+.admin-fun-shake:disabled { opacity:.65; cursor:wait; }
+.admin-fun-hint { color:var(--text-3); font-size:11px; line-height:1.45; }
+@keyframes vaAdminRemoteShake {
+  0%,100% { transform:translate3d(0,0,0) rotate(0); }
+  12% { transform:translate3d(-7px,2px,0) rotate(-.35deg); }
+  24% { transform:translate3d(7px,-2px,0) rotate(.35deg); }
+  36% { transform:translate3d(-6px,1px,0) rotate(-.25deg); }
+  48% { transform:translate3d(6px,-1px,0) rotate(.25deg); }
+  60% { transform:translate3d(-3px,1px,0); }
+  72% { transform:translate3d(3px,-1px,0); }
+  84% { transform:translate3d(-1px,0,0); }
+}
+.messenger.va-admin-shake { animation:vaAdminRemoteShake .82s cubic-bezier(.36,.07,.19,.97) both; }
+@media (prefers-reduced-motion:reduce) {
+  .nick-glow,.nick-pulse,.nick-shimmer,.nick-admin-legend { animation:none !important; }
+  .messenger.va-admin-shake { animation:none !important; outline:3px solid rgba(139,92,246,.7); }
+}
+
+.admin-btn { border-color:rgba(167,139,250,.55) !important; color:#c4b5fd !important; box-shadow:0 0 16px rgba(139,92,246,.13); }
+.admin-btn:hover { box-shadow:0 0 22px rgba(139,92,246,.3); }

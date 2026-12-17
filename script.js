@@ -378,7 +378,79 @@ function getSavedTheme() {
   const saved = localStorage.getItem("vachat_theme");
   if (saved === "retro" && isRetroUnlocked()) return "retro";
   if (saved === "party" && isPartyUnlocked()) return "party";
+  if (saved === "void") return "dark";
   return saved === "dark" || saved === "newyear" ? saved : "light";
+}
+
+// Секрет VOID: повторные выборы тёмной темы постепенно погружают интерфейс во тьму.
+let darkThemeSecretClicks = Number(localStorage.getItem("vachat_dark_secret_clicks") || 0);
+let darkThemeVeil = null;
+function clearDarkThemeSecret(reset = false) {
+  if (darkThemeVeil) { darkThemeVeil.remove(); darkThemeVeil = null; }
+  if (reset) {
+    darkThemeSecretClicks = 0;
+    try { localStorage.removeItem("vachat_dark_secret_clicks"); } catch (_) {}
+  }
+}
+function playThemeBoot(theme) {
+  // У ретро уже есть собственная CRT-загрузка в своём стиле.
+  if (theme === "retro" || !document.body) return;
+  const boot = document.createElement("div");
+  boot.className = "va-theme-boot va-theme-boot-" + theme;
+  boot.setAttribute("aria-hidden", "true");
+  const core = document.createElement("span");
+  core.className = "va-theme-boot-core";
+  boot.append(core);
+  document.body.append(boot);
+  const app = document.getElementById("app");
+  if (app) {
+    const frames = theme === "void"
+      ? [
+          { opacity: .78, filter: "brightness(.28)", transform: "scale(.992)" },
+          { opacity: 1, filter: "brightness(1.16)", transform: "scale(1.004)", offset: .55 },
+          { opacity: 1, filter: "brightness(1)", transform: "scale(1)" }
+        ]
+      : [
+          { opacity: .55, filter: "brightness(.72) blur(2px)", transform: "scale(.985)" },
+          { opacity: 1, filter: "brightness(1.22) blur(0)", transform: "scale(1.008)", offset: .58 },
+          { opacity: 1, filter: "brightness(1)", transform: "scale(1)" }
+        ];
+    app.animate(frames, { duration: theme === "void" ? 760 : 880, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+  setTimeout(() => boot.remove(), 1050);
+}
+
+function handleDarkThemeSecret() {
+  // Шесть нажатий открывают VOID; седьмое возвращает обычную тёмную тему.
+  darkThemeSecretClicks += 1;
+  if (darkThemeSecretClicks >= 7) {
+    clearDarkThemeSecret(true);
+    applyTheme("dark");
+    playThemeBoot("dark");
+    return "dark";
+  }
+  try { localStorage.setItem("vachat_dark_secret_clicks", String(darkThemeSecretClicks)); } catch (_) {}
+  if (darkThemeSecretClicks < 6) {
+    applyTheme("dark");
+    clearDarkThemeSecret(false);
+    if (darkThemeSecretClicks > 1) {
+      darkThemeVeil = document.createElement("div");
+      darkThemeVeil.className = "va-dark-secret-veil";
+      darkThemeVeil.style.setProperty("--dark-depth", String(0.08 + darkThemeSecretClicks * 0.045));
+      document.body.append(darkThemeVeil);
+    }
+    playThemeBoot("dark");
+    return "dark";
+  }
+  clearDarkThemeSecret(false);
+  applyTheme("void");
+  playThemeBoot("void");
+  const toast = document.createElement("div");
+  toast.className = "va-void-toast";
+  toast.textContent = "VOID // ДОСТУП ОТКРЫТ";
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 3000);
+  return "void";
 }
 
 let snowLayer = null;
@@ -428,7 +500,9 @@ let partyOn = false;
 let partyBall = null;
 let partyTrailTs = 0;
 const PARTY_EMOJI = ["🎉", "🎈", "✨", "🥳", "🍕", "🦆", "🌈", "🍩", "🪩", "🎸", "🦄", "💥"];
-const reducedMotion = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+// Анимации всегда включены. Чтобы снова уважать системную настройку «уменьшить движение» — поставьте true.
+const RESPECT_REDUCED_MOTION = false;
+const reducedMotion = () => RESPECT_REDUCED_MOTION && !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 function partyBurst(x, y, n = 10) {
   if (reducedMotion()) n = Math.min(n, 3);
@@ -511,7 +585,7 @@ function applyTheme(theme) {
       theme === "dark" ? "#0b1220" :
       theme === "newyear" ? "#0f172a" :
       theme === "retro" ? "#3b2a20" :
-      theme === "party" ? "#d946ef" : "#10b981");
+      theme === "party" ? "#d946ef" : theme === "void" ? "#05050a" : "#10b981");
   }
   if (document.body) { syncSnow(); syncParty(); }
   else document.addEventListener("DOMContentLoaded", () => { syncSnow(); syncParty(); }, { once: true });
@@ -1559,12 +1633,12 @@ authForm.addEventListener("submit", async event => {
         p_teacher_code: selectedRole === "teacher" ? teacherCode.value : ""
       });
       if (error) throw error;
-      currentProfile = { id: authData.user.id, username: name, role: selectedRole, avatar_path: null };
+      currentProfile = { id: authData.user.id, username: name, role: selectedRole, avatar_path: null, nickname_color: "emerald", nickname_effect: "none" };
     } else {
       const result = await db.auth.signInWithPassword({ email: usernameEmail(name), password: pass });
       if (result.error) throw result.error;
       authData = result.data;
-      const { data: profile, error } = await db.from("profiles").select("id, username, role, avatar_path").eq("id", authData.user.id).single();
+      const { data: profile, error } = await db.from("profiles").select("id, username, role, avatar_path, nickname_color, nickname_effect").eq("id", authData.user.id).single();
       if (error) throw error;
       if (profile.role !== selectedRole) {
         await db.auth.signOut();
@@ -1639,6 +1713,36 @@ function triggerEasterEgg() {
 // МЕССЕНДЖЕР
 // ======================================
 
+
+// Ники с пользовательским оформлением и отдельным стилем администратора.
+const NICK_COLORS = new Set(["emerald", "cyan", "pink", "gold", "violet", "rainbow"]);
+const NICK_EFFECTS = new Set(["none", "glow", "pulse", "shimmer"]);
+function decorateNickname(element, profile) {
+  if (!element || !profile) return element;
+  element.classList.add("va-nickname");
+  element.classList.remove("nick-emerald","nick-cyan","nick-pink","nick-gold","nick-violet","nick-rainbow","nick-glow","nick-pulse","nick-shimmer","nick-admin-legend");
+  if (profile.isAdmin) {
+    element.classList.add("nick-admin-legend");
+    element.textContent = "👑 " + (profile.username || "Администратор");
+    element.title = "Администратор VA Chat";
+    return element;
+  }
+  const color = NICK_COLORS.has(profile.nickname_color) ? profile.nickname_color : "emerald";
+  const effect = NICK_EFFECTS.has(profile.nickname_effect) ? profile.nickname_effect : "none";
+  element.classList.add("nick-" + color);
+  if (effect !== "none") element.classList.add("nick-" + effect);
+  element.textContent = profile.username || "Участник";
+  return element;
+}
+function applyGlobalChatShake() {
+  const target = document.querySelector(".messenger") || document.getElementById("app");
+  if (!target) return;
+  target.classList.remove("va-admin-shake");
+  void target.offsetWidth;
+  target.classList.add("va-admin-shake");
+  setTimeout(() => target.classList.remove("va-admin-shake"), 950);
+}
+
 async function showMessenger() {
   if (presenceRefreshTimer) { clearInterval(presenceRefreshTimer); presenceRefreshTimer = null; }
   if (membershipTimer) { clearInterval(membershipTimer); membershipTimer = null; }
@@ -1691,8 +1795,11 @@ async function showMessenger() {
   brandText.append(makeElement("h1", "", "VA Chat"), makeElement("p", "", "Школьный мессенджер"));
   brand.append(brandText);
 
-  const identity = makeElement("div", "user-identity",
-    currentProfile.username + " · " + (currentProfile.role === "teacher" ? "Учитель" : "Ученик") + (currentProfile.isAdmin ? " · Админ" : ""));
+  const identity = makeElement("div", "user-identity");
+  const identityNick = makeElement("span", "user-identity-nick");
+  decorateNickname(identityNick, currentProfile);
+  identity.append(identityNick, document.createTextNode(" · " +
+    (currentProfile.role === "teacher" ? "Учитель" : "Ученик") + (currentProfile.isAdmin ? " · АДМИН" : "")));
 
   let holdTimer = null;
   const triggerWaves = () => {
@@ -2001,14 +2108,57 @@ async function showMessenger() {
     avatarOverlay.addEventListener("click", async () => { closeSettings(); await changeAvatar(); });
     avatarWrap.append(avatarOverlay);
     const profileInfo = makeElement("div", "settings-profile-info");
+    const settingsNick = makeElement("div", "settings-profile-name");
+    decorateNickname(settingsNick, currentProfile);
     profileInfo.append(
-      makeElement("div", "settings-profile-name", currentProfile.username),
+      settingsNick,
       makeElement("div", "settings-profile-sub",
         (currentProfile.role === "teacher" ? "Учитель" : "Ученик") +
         (currentClass ? " · " + currentClass.name : ""))
     );
     profileCard.append(avatarWrap, profileInfo);
     profileSection.append(profileCard);
+
+    const nicknameSection = makeElement("section", "settings-section");
+    nicknameSection.append(makeElement("h3", "settings-section-title", "Оформление ника"));
+    const nicknamePreview = makeElement("div", "nickname-preview-card");
+    const nicknamePreviewName = makeElement("div", "settings-profile-name");
+    decorateNickname(nicknamePreviewName, currentProfile);
+    nicknamePreview.append(makeElement("span", "nickname-preview-caption", "Так видят твой ник"), nicknamePreviewName);
+    const nicknameColorLabel = makeElement("label", "nickname-field-label", "Цвет ника");
+    const nicknameColor = makeElement("select", "nickname-select");
+    [["emerald","Изумрудный"],["cyan","Голубой"],["pink","Розовый"],["gold","Золотой"],["violet","Фиолетовый"],["rainbow","Радужный"]].forEach(([v,l]) => { const o=makeElement("option","",l); o.value=v; nicknameColor.append(o); });
+    const nicknameEffectLabel = makeElement("label", "nickname-field-label", "Анимация");
+    const nicknameEffect = makeElement("select", "nickname-select");
+    [["none","Без анимации"],["glow","Мягкое свечение"],["pulse","Пульсация"],["shimmer","Перелив"]].forEach(([v,l]) => { const o=makeElement("option","",l); o.value=v; nicknameEffect.append(o); });
+    nicknameColor.value = NICK_COLORS.has(currentProfile.nickname_color) ? currentProfile.nickname_color : "emerald";
+    nicknameEffect.value = NICK_EFFECTS.has(currentProfile.nickname_effect) ? currentProfile.nickname_effect : "none";
+    const updateNicknamePreview = () => decorateNickname(nicknamePreviewName, {...currentProfile,nickname_color:nicknameColor.value,nickname_effect:nicknameEffect.value});
+    nicknameColor.addEventListener("change", updateNicknamePreview);
+    nicknameEffect.addEventListener("change", updateNicknamePreview);
+    const nicknameSave = makeButton("Сохранить оформление", "va-primary-btn nickname-save-btn", async () => {
+      if (currentProfile.isAdmin) return;
+      nicknameSave.disabled = true;
+      try {
+        const changes = {nickname_color:nicknameColor.value,nickname_effect:nicknameEffect.value};
+        const {error} = await db.from("profiles").update(changes).eq("id",currentUser.id);
+        if (error) throw error;
+        Object.assign(currentProfile,changes);
+        await loadClassmates();
+        decorateNickname(nicknamePreviewName,currentProfile);
+        if (activeMode === "class") await loadClassMessages();
+        else if (activeMode === "group") await loadGroupMessages();
+        else await refreshSidebar();
+        status.textContent = "Оформление ника сохранено.";
+      } catch(error) {
+        alert("Не удалось сохранить ник. Сначала выполни SQL-файл va_chat_admin_nicknames.sql.\n"+readableError(error));
+      } finally { nicknameSave.disabled=false; }
+    });
+    if (currentProfile.isAdmin) {
+      nicknameColor.disabled=true; nicknameEffect.disabled=true; nicknameSave.disabled=true;
+      nicknamePreview.append(makeElement("div","admin-nick-note","👑 У администратора особый королевский ник."));
+    }
+    nicknameSection.append(nicknamePreview,nicknameColorLabel,nicknameColor,nicknameEffectLabel,nicknameEffect,nicknameSave);
 
     const appearanceSection = makeElement("section", "settings-section");
     appearanceSection.append(makeElement("h3", "settings-section-title", "Внешний вид"));
@@ -2044,17 +2194,22 @@ async function showMessenger() {
       iconWrap.setAttribute("aria-hidden", "true");
       btn.append(iconWrap, makeElement("span", "settings-theme-label", opt.label));
       btn.addEventListener("click", () => {
-        applyTheme(opt.key);
+        let actualTheme = opt.key;
+        if (opt.key === "dark") actualTheme = handleDarkThemeSecret();
+        else {
+          clearDarkThemeSecret(true);
+          applyTheme(opt.key);
+          playThemeBoot(opt.key);
+        }
         themeGrid.querySelectorAll(".settings-theme-option").forEach(b => {
-          b.classList.remove("active");
-          b.style.border = "2px solid var(--border)";
-          b.style.background = "var(--surface-2)";
+          const active = b.dataset.themeKey === (actualTheme === "void" ? "dark" : actualTheme);
+          b.classList.toggle("active", active);
+          b.style.border = "2px solid " + (active ? "var(--primary-strong)" : "var(--border)");
+          b.style.background = active ? "var(--primary-soft)" : "var(--surface-2)";
         });
-        btn.classList.add("active");
-        btn.style.border = "2px solid var(--primary-strong)";
-        btn.style.background = "var(--primary-soft)";
-        status.textContent = "Тема: " + opt.label;
+        status.textContent = "Тема: " + (actualTheme === "void" ? "VOID" : opt.label);
       });
+      btn.dataset.themeKey = opt.key;
       themeGrid.append(btn);
     });
     appearanceSection.append(themeGrid);
@@ -2146,7 +2301,7 @@ async function showMessenger() {
     logoutBtn.append(icon("logout"), document.createTextNode(" Выйти из аккаунта"));
     logoutWrap.append(logoutBtn);
 
-    content.append(profileSection, appearanceSection, logoSection, notifSection, aboutSection, logoutWrap);
+    content.append(profileSection, nicknameSection, appearanceSection, logoSection, notifSection, aboutSection, logoutWrap);
     const settingsModal = openModal("Настройки", content);
     function closeSettings() { settingsModal.close(); }
   }
@@ -2290,8 +2445,10 @@ async function showMessenger() {
       const item = makeElement("div", "presence-person");
       item.style.flexWrap = "wrap";
       const identity = makeElement("div", "presence-person-identity");
+      const presenceName = makeElement("span", "presence-person-name");
+      decorateNickname(presenceName, person);
       identity.append(
-        makeElement("span", "presence-person-name", person.username),
+        presenceName,
         makeElement("span", "presence-person-role" + (person.role === "teacher" ? " is-teacher" : ""), person.role === "teacher" ? "Учитель" : "Ученик")
       );
       item.append(identity, makeElement("span", "presence-pill" + (present ? " is-present" : ""), present ? "В школе" : "Не в школе"));
@@ -2425,7 +2582,9 @@ async function showMessenger() {
       const personRows = await Promise.all(classmates.map(async person => {
         const personRow = makeElement("div", "person-row-with-action");
         const button = makeButton("", "person-item" + (selectedPerson?.id === person.id ? " active" : ""), () => openPersonalChat(person));
-        button.append(await makeAvatar(person), makeElement("span", "person-name", person.username));
+        const personName = makeElement("span", "person-name");
+        decorateNickname(personName, person);
+        button.append(await makeAvatar(person), personName);
         addUnreadBadge(button, unreadCounts.get(`private:${person.id}`) || 0);
         personRow.append(button);
         if (currentProfile.role === "teacher" && person.role === "student") {
@@ -2458,7 +2617,7 @@ async function showMessenger() {
     if (error) throw error;
     const ids = [...new Set((memberships || []).map(r => r.user_id).filter(id => id !== currentUser.id))];
     if (!ids.length) { classmates = []; return; }
-    const { data, error: e } = await db.from("profiles").select("id, username, avatar_path, role").in("id", ids).order("username");
+    const { data, error: e } = await db.from("profiles").select("id, username, avatar_path, role, nickname_color, nickname_effect").in("id", ids).order("username");
     if (e) throw e;
     classmates = data || [];
   }
@@ -2769,11 +2928,10 @@ async function showMessenger() {
 
     if (kind !== "personal") {
       const authorRow = makeElement("div", "message-author-row");
-      const author = item.profiles || (mine ? currentProfile : null);
-      authorRow.append(
-        await makeAvatar(author || { username: "Участник" }),
-        makeElement("div", "message-author", author?.username || "Участник")
-      );
+      const author = mine ? currentProfile : (item.profiles || null);
+      const authorName = makeElement("div", "message-author");
+      decorateNickname(authorName, author || { username: "Участник" });
+      authorRow.append(await makeAvatar(author || { username: "Участник" }), authorName);
       bubble.append(authorRow);
     }
 
@@ -3060,7 +3218,7 @@ async function showMessenger() {
       const key = "class:" + currentClass.id;
       if (!loadedChats.has(key)) showMessageSkeleton();
       const { data, error } = await db.from("messages")
-        .select("id, user_id, body, image_path, created_at, profiles(username, avatar_path)")
+        .select("id, user_id, body, image_path, created_at, profiles(username, avatar_path, nickname_color, nickname_effect, role)")
         .eq("class_id", currentClass.id)
         .order("created_at", { ascending: true }).limit(150);
       if (error) throw error;
@@ -3103,7 +3261,7 @@ async function showMessenger() {
       const key = "group:" + groupId;
       if (!loadedChats.has(key)) showMessageSkeleton();
       const { data, error } = await db.from("custom_chat_messages")
-        .select("id, sender_id, body, image_path, created_at, profiles(username, avatar_path)")
+        .select("id, sender_id, body, image_path, created_at, profiles(username, avatar_path, nickname_color, nickname_effect, role)")
         .eq("chat_id", groupId)
         .order("created_at", { ascending: true }).limit(200);
       if (error) throw error;
@@ -3649,6 +3807,10 @@ async function showMessenger() {
         status.textContent = "Не удалось обновить присутствие: " + readableError(error);
       });
     })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "va_admin_effects", filter: "class_id=eq." + currentClass.id }, payload => {
+      const effect = payload.new;
+      if (effect && effect.effect === "shake" && effect.actor_id !== currentUser.id) applyGlobalChatShake();
+    })
     .subscribe(state => {
       if (state === "SUBSCRIBED") status.textContent = "Онлайн · " + currentProfile.username;
       else if (state === "CHANNEL_ERROR") status.textContent = "Не удалось подключить обновления чата.";
@@ -3697,7 +3859,8 @@ function openAdminPanel() {
     ["users", "Люди", renderUsers],
     ["classes", "Классы", renderClasses],
     ["groups", "Группы", renderGroups],
-    ["messages", "Сообщения", renderMessages]
+    ["messages", "Сообщения", renderMessages],
+    ["fun", "Розыгрыши", renderFun]
   ];
   let token = 0;
   const tabButtons = {};
@@ -3729,6 +3892,22 @@ function openAdminPanel() {
       } catch (err) { alert(adminErrorText(err)); btn.disabled = false; }
     });
     return btn;
+  }
+
+  async function renderFun(alive) {
+    const card = makeElement("section", "admin-fun-card");
+    card.append(makeElement("div","admin-fun-icon","⚡"),makeElement("h3","","Управление эффектами"),
+      makeElement("p","admin-muted","Лёгкие визуальные приколы для всех участников твоего класса. Эффект не меняет сообщения и исчезает сам."));
+    const shakeBtn = makeButton("🌪 Встряхнуть чат у всех","admin-fun-shake",async()=>{
+      shakeBtn.disabled=true; shakeBtn.textContent="Отправляем эффект…";
+      try {
+        await adminRpc("admin_trigger_chat_effect",{p_class_id:currentClass.id,p_effect:"shake"});
+        shakeBtn.textContent="✓ Эффект отправлен всем";
+        setTimeout(()=>{if(shakeBtn.isConnected){shakeBtn.disabled=false;shakeBtn.textContent="🌪 Встряхнуть чат у всех";}},1800);
+      } catch(err) { alert(adminErrorText(err)); shakeBtn.disabled=false; shakeBtn.textContent="🌪 Встряхнуть чат у всех"; }
+    });
+    card.append(shakeBtn,makeElement("p","admin-fun-hint","Действует около секунды. Повторный запуск ограничен сервером."));
+    if(alive()) view.replaceChildren(card);
   }
 
   async function renderStats(alive) {
@@ -3908,7 +4087,7 @@ async function init() {
 
     currentUser = data.session.user;
     const { data: profile, error: profileError } = await db.from("profiles")
-      .select("id, username, role, avatar_path").eq("id", currentUser.id).single();
+      .select("id, username, role, avatar_path, nickname_color, nickname_effect").eq("id", currentUser.id).single();
     if (profileError) {
       if (profileError.code === "PGRST116") {   // профиля нет: аккаунт удалён
         try { await db.auth.signOut(); } catch (_) {}
@@ -4488,4 +4667,471 @@ window.celebrateMessage = function () {
       launchFireworks(window.innerWidth / 2, window.innerHeight / 2, 5);
     }, 800);
   }
+})();
+
+// =====================================================================
+// ЭФФЕКТЫ ТЕМ, РАЗРЕЗ ПО ЛЕВОМУ ALT, ЁЛКА/СНЕЖКИ НА ТЕЛЕФОНАХ
+// =====================================================================
+
+/* --- Безопасная зона над полем ввода (чтобы ёлка и снежки не мешали писать) --- */
+(function initSafeBottom() {
+  const root = document.documentElement;
+  const INPUT_SEL = "textarea, input, [contenteditable='true']";
+  const update = () => {
+    const c = document.querySelector(".composer");
+    let px = 0;
+    if (c && window.matchMedia("(max-width: 820px), (pointer: coarse)").matches) {
+      const r = c.getBoundingClientRect();
+      if (r.height > 0 && r.top < window.innerHeight) px = Math.max(0, Math.round(window.innerHeight - r.top));
+    }
+    root.style.setProperty("--va-safe-bottom", px + "px");
+  };
+  setInterval(update, 500);
+  window.addEventListener("resize", update);
+  window.visualViewport?.addEventListener("resize", update);
+  document.addEventListener("focusin", e => {
+    if (e.target.matches?.(INPUT_SEL)) { root.classList.add("va-typing"); update(); }
+  });
+  document.addEventListener("focusout", () => setTimeout(() => {
+    const a = document.activeElement;
+    if (!a || !a.matches?.(INPUT_SEL)) root.classList.remove("va-typing");
+  }, 120));
+  update();
+})();
+
+/* --- Эффекты тем: у каждой темы свой «воздух» --- */
+(function initThemeFX() {
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const isPhone = () => window.matchMedia("(max-width: 700px)").matches;
+  const SPARK = {
+    void:    { g: ["✦", "✧", "◈", "⋆"], c: "#a78bfa" },
+    light:   { g: ["✿", "✦", "☀", "❀"], c: "#f59e0b" },
+    dark:    { g: ["✦", "✧", "◆", "✺"], c: "#22d3ee" },
+    newyear: { g: ["❄", "❅", "❆", "✨"], c: "#ffffff" },
+    retro:   { g: ["■", "▪", "▲", "●"], c: "#6f4520" }
+  };
+  let layer = null, token = 0, cur = null, spotMove = null, sparkDown = null, balloonTimer = null;
+
+  function mk(cls) {
+    const d = document.createElement("div");
+    d.className = "va-fx " + cls;
+    d.setAttribute("aria-hidden", "true");
+    document.body.append(d);
+    return d;
+  }
+  function el(cls, parent, vars) {
+    const n = document.createElement("div");
+    n.className = cls;
+    if (vars) for (const k in vars) n.style.setProperty(k, vars[k]);
+    parent.append(n);
+    return n;
+  }
+  function spark(x, y, theme, n = 6) {
+    const s = SPARK[theme];
+    if (!s) return;
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement("span");
+      p.className = "va-fx-spark";
+      p.textContent = s.g[Math.floor(Math.random() * s.g.length)];
+      const ang = Math.random() * Math.PI * 2, d = 30 + Math.random() * 70;
+      p.style.left = x + "px"; p.style.top = y + "px";
+      p.style.setProperty("--c", s.c);
+      p.style.setProperty("--fs", (11 + Math.random() * 13) + "px");
+      p.style.setProperty("--dx", Math.cos(ang) * d + "px");
+      p.style.setProperty("--dy", Math.sin(ang) * d - 16 + "px");
+      p.style.setProperty("--rot", (Math.random() * 360 - 180) + "deg");
+      document.body.append(p);
+      setTimeout(() => p.remove(), 950);
+    }
+  }
+
+  function clearFX() {
+    token++;
+    if (layer) { layer.remove(); layer = null; }
+    if (spotMove) { document.removeEventListener("pointermove", spotMove); spotMove = null; }
+    if (sparkDown) { document.removeEventListener("pointerdown", sparkDown, true); sparkDown = null; }
+    if (balloonTimer) { clearTimeout(balloonTimer); balloonTimer = null; }
+  }
+
+  function retroBoot() {
+    const b = document.createElement("div");
+    b.className = "va-retro-boot";
+    ["VA-OS v1.0   (c) 1987", "ЗАГРУЗКА ТЕМЫ ........ OK", "ПАМЯТЬ 640K ............ OK", "> RETRO.SYS ГОТОВ"].forEach(t => {
+      const s = document.createElement("span"); s.textContent = t; b.append(s);
+    });
+    document.body.append(b);
+    setTimeout(() => b.remove(), 1900);
+  }
+  function crtOn() {
+    document.getElementById("app")?.animate([
+      { transform: "scale(1, 0.006)", filter: "brightness(6)", offset: 0 },
+      { transform: "scale(1, 0.006)", filter: "brightness(6)", offset: 0.35 },
+      { transform: "scale(1, 1)", filter: "brightness(1.7)", offset: 0.72 },
+      { transform: "scale(1, 1)", filter: "brightness(1)", offset: 1 }
+    ], { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+
+  function build(theme, prev) {
+    const my = token;
+    const phone = isPhone();
+    if (theme === "light") {
+      layer = mk("fx-light");
+      el("va-sunrays", layer);
+      for (let i = 0; i < (phone ? 7 : 14); i++) {
+        el("va-bubble", layer, { "--x": rand(0, 100) + "vw", "--s": rand(14, 46) + "px", "--d": rand(10, 19) + "s", "--dl": -rand(0, 19) + "s", "--dr": rand(-45, 45) + "px" });
+      }
+    } else if (theme === "dark") {
+      layer = mk("fx-dark");
+      const spot = el("va-spot", layer);
+      if (!phone) {
+        spotMove = e => { if (e.pointerType === "touch") return; spot.style.setProperty("--mx", e.clientX + "px"); spot.style.setProperty("--my", e.clientY + "px"); };
+        document.addEventListener("pointermove", spotMove, { passive: true });
+      }
+      const shoot = () => {
+        if (my !== token) return;
+        if (!document.hidden && layer) {
+          const ang = rand(22, 42), rad = ang * Math.PI / 180, dist = rand(380, 620);
+          const s = el("va-shooting", layer, { "--x": rand(5, 80) + "vw", "--y": rand(2, 40) + "vh", "--a": ang + "deg", "--tx": Math.cos(rad) * dist + "px", "--ty": Math.sin(rad) * dist + "px" });
+          setTimeout(() => s.remove(), 1300);
+        }
+        setTimeout(shoot, rand(4500, 10000));
+      };
+      setTimeout(shoot, 2000);
+    } else if (theme === "newyear") {
+      layer = mk("fx-newyear");
+      el("va-aurora", layer);
+      el("va-aurora b", layer);
+    } else if (theme === "retro") {
+      layer = mk("fx-retro");
+      el("va-grain", layer);
+      el("va-crt-band", layer);
+      crtOn();
+      if (prev && prev !== "retro") retroBoot();
+    } else if (theme === "void") {
+      layer = mk("fx-void");
+      for (let i = 0; i < (phone ? 12 : 28); i++) el("va-void-star", layer, { "--x": rand(0, 100) + "vw", "--y": rand(0, 100) + "vh", "--d": rand(2.5, 6) + "s", "--dl": -rand(0, 6) + "s" });
+    } else if (theme === "party") {
+      layer = mk("fx-party");
+      const colors = ["#f472b6", "#fbbf24", "#4ade80", "#22d3ee", "#a78bfa", "#fb7185"];
+      for (let i = 0; i < (phone ? 16 : 34); i++) {
+        el("va-cf", layer, { "--x": rand(0, 100) + "vw", "--w": rand(6, 11) + "px", "--c": colors[i % colors.length], "--d": rand(5, 10) + "s", "--dl": -rand(0, 10) + "s", "--dr": rand(-80, 80) + "px", "--rot": rand(360, 1080) + "deg" });
+      }
+      const beams = phone ? 2 : 4;
+      for (let i = 0; i < beams; i++) el("va-laser l" + i, layer);
+      const balloon = () => {
+        if (my !== token) return;
+        if (!document.hidden && layer && layer.querySelectorAll(".va-balloon").length < 5) {
+          const b = el("va-balloon", layer, { "--x": rand(3, 92) + "vw", "--s": rand(30, 54) + "px", "--d": rand(9, 14) + "s" });
+          b.textContent = ["🎈", "🎈", "🎉", "🪩", "🎁"][Math.floor(Math.random() * 5)];
+          setTimeout(() => b.remove(), 15000);
+        }
+        balloonTimer = setTimeout(balloon, rand(2600, 4600));
+      };
+      balloon();
+      if (prev && prev !== "party" && typeof partyBurst === "function") {
+        setTimeout(() => {
+          partyBurst(0, window.innerHeight * 0.9, 24);
+          partyBurst(window.innerWidth, window.innerHeight * 0.9, 24);
+        }, 250);
+      }
+    }
+    if (SPARK[theme]) {
+      sparkDown = e => {
+        if (e.target.closest?.("input, textarea, select, .va-boss-overlay, .va-slice")) return;
+        spark(e.clientX, e.clientY, theme, 6);
+      };
+      document.addEventListener("pointerdown", sparkDown, true);
+    }
+  }
+
+  function sync() {
+    const theme = document.documentElement.dataset.theme || "light";
+    if (theme === cur) return;
+    const prev = cur;
+    cur = theme;
+    clearFX();
+    build(theme, prev);
+  }
+  new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  sync();
+})();
+
+/* --- Правый Alt: мессенджер разрезается молнией пополам и стягивается обратно --- */
+let _slicing = false;
+const SLICE_COLORS = {
+  light:   ["#fde047", "rgba(253,224,71,.55)"],
+  dark:    ["#22d3ee", "rgba(34,211,238,.55)"],
+  newyear: ["#bae6fd", "rgba(186,230,253,.55)"],
+  retro:   ["#fbbf24", "rgba(251,191,36,.5)"],
+  party:   ["#e879f9", "rgba(232,121,249,.6)"]
+};
+
+function sliceMessenger() {
+  const app = document.getElementById("app");
+  if (_slicing || !app) return;
+  _slicing = true;
+  const NS = "http://www.w3.org/2000/svg";
+  const W = window.innerWidth, H = window.innerHeight;
+  const theme = document.documentElement.dataset.theme || "light";
+  const [boltColor, boltGlow] = SLICE_COLORS[theme] || SLICE_COLORS.light;
+  const D = 2000; // общая длительность, мс
+
+  // линия разреза — зигзаг молнии сверху вниз
+  const steps = Math.max(12, Math.round(H / 40)), amp = Math.min(70, W * 0.08);
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const j = (i === 0 || i === steps) ? 0 : (Math.random() - 0.5) * 2 * amp;
+    pts.push([Math.round(W / 2 + j), Math.round(H * i / steps)]);
+  }
+  const ptsStr = pts.map(p => p.join(",")).join(" ");
+  const pathD = "M" + pts.map(p => p.join(",")).join(" L");
+
+  const root = document.createElement("div");
+  root.className = "va-slice";
+  root.style.setProperty("--bolt", boltColor);
+  root.style.setProperty("--bolt-glow", boltGlow);
+  root.setAttribute("aria-hidden", "true");
+  const gap = document.createElement("div");
+  gap.className = "va-slice-gap";
+  root.append(gap);
+
+  const arcsSvg = document.createElementNS(NS, "svg");
+  arcsSvg.setAttribute("class", "va-slice-arcs");
+  arcsSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const arcPath = document.createElementNS(NS, "path");
+  arcsSvg.append(arcPath);
+  root.append(arcsSvg);
+
+  const makeHalf = side => {
+    const half = document.createElement("div");
+    half.className = "va-slice-half " + side;
+    const clip = document.createElement("div");
+    clip.className = "va-slice-clip";
+    const poly = pts.map(p => p[0] + "px " + p[1] + "px").join(", ");
+    clip.style.clipPath = side === "left"
+      ? `polygon(0px 0px, ${poly}, 0px ${H}px)`
+      : `polygon(${poly}, ${W}px ${H}px, ${W}px 0px)`;
+    const clone = app.cloneNode(true);   // id остаётся, чтобы работали стили #app
+    clone.classList.add("va-slice-clone");
+    clone.setAttribute("inert", "");
+    clone.style.cssText += `;position:absolute;left:0;top:0;width:${W}px;height:${H}px;margin:0;z-index:auto;`;
+    clip.append(clone);
+    const edge = document.createElementNS(NS, "svg");
+    edge.setAttribute("class", "va-slice-edge");
+    edge.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const pl = document.createElementNS(NS, "polyline");
+    pl.setAttribute("points", ptsStr);
+    edge.append(pl);
+    half.append(clip, edge);
+    return { half, clone, edge };
+  };
+  const L = makeHalf("left"), R = makeHalf("right");
+  root.append(L.half, R.half);
+
+  // удар молнии по линии разреза + ответвления
+  const boltSvg = document.createElementNS(NS, "svg");
+  boltSvg.setAttribute("class", "va-slice-bolt");
+  boltSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const main = document.createElementNS(NS, "path");
+  main.setAttribute("d", pathD);
+  main.setAttribute("class", "main");
+  boltSvg.append(main);
+  const branches = [];
+  for (let k = 0; k < 5; k++) {
+    const i = 1 + Math.floor(Math.random() * (pts.length - 2));
+    let [x, y] = pts[i];
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    let d = `M${x},${y}`;
+    for (let s = 0; s < 4; s++) { x += dir * (14 + Math.random() * 28); y += 10 + Math.random() * 26; d += ` L${Math.round(x)},${Math.round(y)}`; }
+    const b = document.createElementNS(NS, "path");
+    b.setAttribute("d", d);
+    b.setAttribute("class", "branch");
+    boltSvg.append(b);
+    branches.push(b);
+  }
+  root.append(boltSvg);
+  const flash = document.createElement("div");
+  flash.className = "va-slice-flash";
+  root.append(flash);
+
+  document.body.append(root);
+  app.style.visibility = "hidden";
+
+  // переносим прокрутку и введённый текст в копии
+  const oEls = app.querySelectorAll("*");
+  [L.clone, R.clone].forEach(clone => {
+    const cEls = clone.querySelectorAll("*");
+    for (let i = 0; i < oEls.length && i < cEls.length; i++) {
+      const o = oEls[i], c = cEls[i];
+      if (o.scrollTop) c.scrollTop = o.scrollTop;
+      if (o.scrollLeft) c.scrollLeft = o.scrollLeft;
+      if ((o.tagName === "TEXTAREA" || o.tagName === "INPUT") && o.value) c.value = o.value;
+    }
+  });
+
+  // анимация удара
+  [main, ...branches].forEach(p => {
+    const len = p.getTotalLength();
+    p.style.strokeDasharray = len;
+    p.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 170, easing: "ease-in", fill: "forwards" });
+  });
+  boltSvg.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], { duration: 560, delay: 170, fill: "forwards" });
+  flash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.18 }, { opacity: 0 }], { duration: 280 });
+  flash.animate([{ opacity: 0 }, { opacity: 0.9, offset: 0.3 }, { opacity: 0 }], { duration: 300, delay: D - 130 });
+
+  // половины расходятся, дрожат, затем резко стягиваются
+  const g = Math.min(W * 0.17, 180);
+  const frames = dir => [
+    { transform: "translate3d(0,0,0)", offset: 0 },
+    { transform: "translate3d(0,0,0)", offset: 0.088, easing: "cubic-bezier(.16,1,.3,1)" },
+    { transform: `translate3d(${dir * g}px,0,0)`, offset: 0.36 },
+    { transform: `translate3d(${dir * (g + 4)}px,-3px,0)`, offset: 0.46 },
+    { transform: `translate3d(${dir * (g - 3)}px,2px,0)`, offset: 0.56 },
+    { transform: `translate3d(${dir * (g + 3)}px,-2px,0)`, offset: 0.66 },
+    { transform: `translate3d(${dir * g}px,0,0)`, offset: 0.77, easing: "cubic-bezier(.7,0,.95,.35)" },
+    { transform: "translate3d(0,0,0)", offset: 1 }
+  ];
+  const aL = L.half.animate(frames(-1), { duration: D, fill: "forwards" });
+  R.half.animate(frames(1), { duration: D, fill: "forwards" });
+  [L.edge, R.edge].forEach(e => e.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: D + 160, fill: "forwards" }));
+
+  // электрические дуги между краями разреза, пока он открыт
+  const arcTimer = setInterval(() => {
+    const m = getComputedStyle(L.half).transform;
+    const gCur = m && m !== "none" ? -new DOMMatrixReadOnly(m).m41 : 0;
+    if (gCur < 6) { arcPath.setAttribute("d", ""); return; }
+    let d = "";
+    for (let k = 0; k < 5; k++) {
+      const idx = 1 + Math.floor(Math.random() * (pts.length - 2));
+      const [px, py] = pts[idx];
+      const x0 = px - gCur, x1 = px + gCur, n = 9;
+      d += `M${x0.toFixed(0)},${py}`;
+      for (let s = 1; s <= n; s++) {
+        const t = s / n;
+        d += ` L${(x0 + (x1 - x0) * t).toFixed(0)},${(py + (s === n ? 0 : (Math.random() - 0.5) * 36)).toFixed(0)}`;
+      }
+    }
+    arcPath.setAttribute("d", d);
+    arcsSvg.style.opacity = String(0.5 + Math.random() * 0.5);
+  }, 60);
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearInterval(arcTimer);
+    root.remove();
+    app.style.visibility = "";
+    app.animate([
+      { transform: "translate(0,0)" }, { transform: "translate(-6px,3px)" }, { transform: "translate(5px,-3px)" },
+      { transform: "translate(-3px,2px)" }, { transform: "translate(0,0)" }
+    ], { duration: 260 });
+    _slicing = false;
+  };
+  aL.finished.then(() => setTimeout(finish, 170)).catch(finish);
+  setTimeout(finish, D + 700);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.code !== "AltRight") return;
+  e.preventDefault();
+  if (e.repeat || e.ctrlKey || e.shiftKey || e.metaKey) return;
+  sliceMessenger();
+}, true);
+
+
+/* --- Секретный обвал: 10 нажатий одной стрелки; ← возвращает время назад --- */
+(function initVoidSequence() {
+  const counts = { ArrowUp: 0, ArrowDown: 0, ArrowLeft: 0, ArrowRight: 0 };
+  let collapseState = null;
+  const isDesktop = () => !isPhoneDevice() && !window.matchMedia("(pointer: coarse)").matches && window.innerWidth > 700;
+  const isTyping = el => !!el?.closest?.('input, textarea, select, [contenteditable="true"], .va-boss-overlay, .va-slice, video, audio, .va-video-player, .va-audio-player');
+  function shakeScreen() {
+    const app = document.getElementById("app");
+    if (!app) return;
+    app.classList.remove("va-arrow-shake");
+    void app.offsetWidth;
+    app.classList.add("va-arrow-shake");
+    setTimeout(() => app.classList.remove("va-arrow-shake"), 230);
+  }
+  function rewindCollapse() {
+    const state = collapseState;
+    if (!state || state.rewinding) return;
+    state.rewinding = true;
+    clearTimeout(state.autoRestore);
+    state.animations.forEach(animation => {
+      try { animation.reverse(); } catch (_) { animation.cancel(); }
+    });
+    try { state.veilAnimation.cancel(); } catch (_) {}
+    const fade = state.veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1500, easing: "ease-out", fill: "forwards" });
+    Promise.allSettled([...state.animations.map(a => a.finished), fade.finished]).then(() => {
+      state.animations.forEach(a => { try { a.cancel(); } catch (_) {} });
+      state.veil.remove();
+      document.documentElement.classList.remove("va-void-awakening");
+      if (state.app) { state.app.style.visibility = ""; state.app.style.opacity = ""; }
+      collapseState = null;
+      Object.keys(counts).forEach(k => counts[k] = 0);
+      const toast = document.createElement("div");
+      toast.className = "va-void-toast";
+      toast.textContent = "ВРЕМЯ ПЕРЕМОТАНО · СИСТЕМА ВОССТАНОВЛЕНА";
+      document.body.append(toast);
+      setTimeout(() => toast.remove(), 4300);
+    });
+  }
+  function voidCollapse() {
+    if (collapseState) return;
+    const app = document.getElementById("app");
+    if (!app) return;
+    const veil = document.createElement("div");
+    veil.className = "va-void-collapse";
+    veil.innerHTML = '<div class="va-void-core"><span>V</span><span>A</span><small>SYSTEM FAILURE · HOLD ← TO REWIND</small></div>';
+    document.body.append(veil);
+    document.documentElement.classList.add("va-void-awakening");
+    const pieces = [...app.querySelectorAll('.topbar, .sidebar, .chat-panel, .chat-heading, .chat-messages, .composer, .auth-card, .settings-section, .brand-icon, .chat-tab')];
+    const animations = [];
+    pieces.forEach((node, i) => {
+      const dx = (Math.random() - .5) * Math.min(innerWidth * .9, 760);
+      const dy = (Math.random() - .5) * Math.min(innerHeight * .9, 620);
+      const rot = (Math.random() - .5) * 55;
+      animations.push(node.animate([
+        { opacity: 1, filter: "brightness(1)", transform: "translate3d(0,0,0) rotate(0) scale(1)" },
+        { opacity: .9, filter: "brightness(2.8)", offset: .12 },
+        { opacity: 0, filter: "blur(7px) brightness(2)", transform: `translate3d(${dx}px,${dy}px,0) rotate(${rot}deg) scale(.25)` }
+      ], { duration: 1800, delay: i * 18, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" }));
+    });
+    const veilAnimation = veil.animate([{ opacity: 0 }, { opacity: .98, offset: .7 }, { opacity: 1 }], { duration: 2100, fill: "forwards", easing: "ease-in" });
+    collapseState = { app, veil, animations, veilAnimation, rewinding: false, autoRestore: null };
+    // Страница остаётся в состоянии обвала, но не навсегда: можно зажать ← или дождаться автосброса.
+    collapseState.autoRestore = setTimeout(rewindCollapse, 15000);
+  }
+  document.addEventListener("keydown", e => {
+    if (!isDesktop()) return;
+    if (collapseState) {
+      if (e.key === "ArrowLeft") { e.preventDefault(); rewindCollapse(); }
+      return;
+    }
+    if (e.repeat || !Object.prototype.hasOwnProperty.call(counts, e.key)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTyping(e.target)) return;
+    counts[e.key]++;
+    shakeScreen();
+    if (counts[e.key] >= 10) {
+      Object.keys(counts).forEach(k => counts[k] = 0);
+      voidCollapse();
+    }
+  }, true);
+  // В VOID клики и движение мыши оставляют световые следы.
+  document.addEventListener("pointermove", e => {
+    if (document.documentElement.dataset.theme !== "void" || e.pointerType === "touch") return;
+    if (Math.random() > .32) return;
+    const dot = document.createElement("i");
+    dot.className = "va-void-cursor";
+    dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px";
+    document.body.append(dot); setTimeout(() => dot.remove(), 700);
+  }, { passive: true });
+  document.addEventListener("pointerdown", e => {
+    if (document.documentElement.dataset.theme !== "void" || e.pointerType === "touch") return;
+    const burst = document.createElement("div"); burst.className = "va-void-click";
+    burst.style.left = e.clientX + "px"; burst.style.top = e.clientY + "px";
+    document.body.append(burst); setTimeout(() => burst.remove(), 850);
+  }, true);
 })();
